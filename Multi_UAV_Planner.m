@@ -175,9 +175,20 @@ goal2Valid = isStateValid(sv, goal2)
 rng(1,"twister");
 [pathUAV1,infoUAV1] = plan(planner,start1,goal1);
 
+metricsUAV1 = validatePlannedPath( ...
+    pathUAV1, sv, start1, goal1, GoalTolerance=3);
+
 %Uav - 2
 rng(2,"twister")
 [pathUAV2,infoUAV2] = plan(planner,start2,goal2);
+
+metricsUAV2 = validatePlannedPath( ...
+    pathUAV2, sv, start2, goal2, GoalTolerance=3);
+
+fprintf("Validated UAV 1 path: %.2f m (%d segments)\n", ...
+    metricsUAV1.PathLength,metricsUAV1.NumSegments);
+fprintf("Validated UAV 2 path: %.2f m (%d segments)\n", ...
+    metricsUAV2.PathLength,metricsUAV2.NumSegments);
 
 %% Show both planned paths
 

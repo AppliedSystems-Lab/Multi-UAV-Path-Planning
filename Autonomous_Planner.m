@@ -165,6 +165,12 @@ rng(1,"twister");
 
 [pathObj,solutionInfo] = plan(planner,start,goal);
 
+pathMetrics = validatePlannedPath( ...
+    pathObj, sv, start, goal, GoalTolerance=3);
+
+fprintf("Validated path length: %.2f m (%d segments)\n", ...
+    pathMetrics.PathLength,pathMetrics.NumSegments);
+
 %% Show planned path
 
 figure;
