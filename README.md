@@ -1,122 +1,67 @@
 # Urban UAV Logistics Simulation
 
-This MATLAB project investigates UAV navigation and logistics missions in an
-urban environment generated from Budapest OpenStreetMap buildings and GMTED
-terrain. The current repository contains single-UAV missions, LiDAR occupancy
-mapping, seeded RRT* path planning, a two-UAV separation experiment, a GNSS
-multipath experiment, and an early Unreal visualization model.
+I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
-The project is an engineering simulation and learning environment. It does not
-yet model a complete logistics fleet, closed-loop vehicle dynamics, or a
-physically validated battery system.
+![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
-## Requirements
+The green buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
-The current MATLAB sources were verified with:
+## From a survey flight to a route
 
-- MATLAB R2026a Update 3
-- UAV Toolbox
-- Navigation Toolbox
-- Simulink for `models/single_uav_unreal.slx`
+The survey drone flies back and forth over the scene. MATLAB combines its LiDAR scans into a 3D occupancy map, expands the mapped obstacles by 3 m, then runs RRT* to find a route. The planner checks the waypoints and the segments between them against that map before playback.
 
-Static dependency analysis of the MATLAB sources reports MATLAB, UAV Toolbox,
-and Navigation Toolbox. The included `Geo_data/budapest.osm` file is required
-by the current scripts. Terrain loading uses the `gmted2010` data source
-supported by `uavScenario`.
+![LiDAR occupancy map with individual buildings and terrain visible](Results/figures/LIDAR_Occupancy_Map.png)
 
-Earlier MATLAB releases have not been tested. The interactive mission uses
-`uavMission` APIs, and the Simulink model contains a Read UAV Trajectory block,
-so verify API and block availability before using an older release.
+In the two-drone run below, the routes measured **329.26 m** and **467.15 m**. The lines look close from this angle. When I compared the drones’ positions every half second, the smallest sampled distance was **50.41 m at 18 s**.
 
-## Getting started
+![Two independently planned RRT* routes through the Budapest occupancy map](Results/figures/TwoUAVs_RRT.png)
 
-1. Open MATLAB in the repository root or open `MATLAB.prj`.
-2. Confirm that `Geo_data/budapest.osm` is present.
-3. Run one experiment at a time.
+## What happens if both drones reach a crossing together?
+
+To isolate the effect of departure time, I used two straight 68 m routes across the same point on the Budapest map. Both drones travel at 8 m/s. If they leave together, they meet at the crossing after 4.25 s. I kept both routes fixed and delayed the second departure one second at a time.
+
+| UAV 2 departure delay | Closest distance | UAV 2 arrival |
+|---:|---:|---:|
+| 0 s | 0.00 m | 8.50 s |
+| 1 s | 5.66 m | 9.50 s |
+| 2 s | 11.31 m | 10.50 s |
+
+![Distance between the drones over time for simultaneous departures and a two-second delay](Results/figures/Budapest_Crossing_Delay.png)
+
+**Two seconds was the first delay that met the 10 m threshold** I chose for this experiment. UAV 1 still arrived at 8.50 s. For these straight legs the code calculates closest approach between samples and includes the time each drone spends waiting at its start or destination.
+
+## Run it in MATLAB
+
+I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
 
 ```matlab
-run("single_Uav_mission.m")     % Fixed NED trajectory with LiDAR
-run("mission.m")               % Interactive logistics mission
-run("Autonomous_Planner.m")    % Mapping, RRT*, validation, and playback
-run("Multi_UAV_Planner.m")     % Two routes and separation analysis
-run("GNSS_Multipath_Effect.m") % GNSS visibility and multipath
+Multi_UAV_Planner
 ```
 
-`mission.m` opens a top-down figure and requires four mouse-selected route
-points. Choose open terrain rather than building footprints.
+This builds the map, plans the two RRT* routes, and opens the crossing comparison as its final figure. The LiDAR survey takes most of the time. Once the map is built, you can try a different separation threshold without repeating the survey. This example uses 15 m.
 
-Run the fast route-validation tests with:
+```matlab
+[result, fig] = budapestCrossingExperiment(sv, groundHeight, 15);
+```
+
+| To explore | Run |
+|---|---|
+| A single drone following a fixed route with LiDAR | `single_Uav_mission` |
+| One RRT* route from survey to playback | `Autonomous_Planner` |
+| Takeoff, delivery hover, return and landing | `mission` (click four points in open terrain) |
+| Satellite visibility and multipath along a flight | `GNSS_Multipath_Effect` |
+
+Run the route and crossing tests from the project root.
 
 ```matlab
 results = runtests("tests");
 assertSuccess(results);
 ```
 
-## Architecture and coordinate conventions
+## Notes for changing the simulation
 
-- `Create_Scenario_Cuboid.m` builds the reusable Budapest terrain and building
-  scenario.
-- `single_Uav_mission.m` uses NED waypoints and an NED `uavPlatform`. Its route
-  is converted to ENU only for `show3D`, using `[East, North, Up] =
-  [NED(:,2), NED(:,1), -NED(:,3)]`.
-- `mission.m` defines mission points in Local ENU. The parsed trajectory state
-  is NED when used for camera tracking, so the visualization target applies the
-  NED-to-ENU conversion explicitly.
-- `Autonomous_Planner.m` and `Multi_UAV_Planner.m` use ENU consistently for
-  LiDAR mapping, occupancy validation, planning, and trajectory generation.
-- `validatePlannedPath.m` rejects missing or non-finite paths, invalid endpoint
-  states, endpoint mismatches, and any segment that fails occupancy-map motion
-  validation.
+The planners use **East, North, Up** coordinates in metres. The fixed single-drone mission uses **North, East, Down**. To plot one of its waypoints in the scene, convert it with `enu = [ned(2), ned(1), -ned(3)]`.
 
-Do not pass NED positions directly to ENU visualization or planning code.
+The crossing result applies to straight, level flight at constant speed. The RRT* experiments check route geometry against a simulated map. Testing acceleration, turning limits and closed-loop tracking is still ahead. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
 
-## Verified status
-
-The following checks were run headlessly in MATLAB R2026a on 4 December 2026:
-
-- Budapest scenario construction succeeded with a 10 Hz update rate and 160 s
-  stop time.
-- The fixed single-UAV LiDAR mission completed 160.00 s of simulation.
-- The GNSS multipath experiment completed 160.00 s of simulation.
-- The autonomous planner validated a 329.26 m, six-segment route, produced a
-  41.16 s trajectory at 8 m/s, and completed trajectory playback.
-- The two-UAV planner validated every route segment. UAV 1 produced a 329.26 m
-  route with six segments and a 41.16 s duration. UAV 2 produced a 467.15 m
-  route with ten segments and a 58.39 s duration.
-- The two-UAV example's minimum time-aligned separation was 50.41 m at 18.00 s.
-  This seeded run therefore demonstrates separation measurement, not a
-  near-collision.
-- All four synthetic route-validation tests passed.
-- The Unreal Simulink model loaded successfully in R2026a. It contains four
-  top-level blocks and was inspected but not simulated.
-
-Existing images are stored under `Results/figures`.
-
-## Known limitations
-
-- LiDAR mapping is rebuilt on every autonomous-planner run and is the dominant
-  runtime cost; no validated occupancy-map cache exists yet.
-- The RRT* result is a geometric path. The current `waypointTrajectory` does not
-  prove vehicle dynamic feasibility, controller stability, acceleration limits,
-  or turn-rate limits.
-- Obstacle clearance is represented by 3 m occupancy inflation. This is an
-  experimental value, not a certified operational safety margin.
-- Multi-UAV planning is independent. Separation is checked after planning, but
-  there is no separation threshold, conflict resolution, replanning, task
-  allocation, or fleet scheduling.
-- The interactive logistics mission is not reproducible until its selected
-  points are saved or supplied as inputs.
-- The GNSS and LiDAR experiments remain separate from mission routing.
-- The Unreal model is a visualization prototype, not a UAV dynamics or control
-  model.
-- There is no automated continuous-integration workflow.
-
-## Next milestone
-
-The highest-value next step is to make the single autonomous-planner baseline
-faster and reproducible by separating occupancy-map generation from route
-planning and adding a versioned cache with environment metadata. The cache must
-be invalidated when the OSM data, scenario bounds, LiDAR configuration, map
-resolution, or inflation radius changes.
-
-See `DEVELOPMENT_STATUS.md` for the audit matrix and engineering decisions.
+Next I want to reuse the LiDAR map between runs, so changing a delivery route doesn’t require flying the survey again. The [development notes](DEVELOPMENT_STATUS.md) record which experiments have been run and where the remaining gaps are.

@@ -316,3 +316,6 @@ grid on;
 xlabel("Time (s)");
 ylabel("UAV Separation (m)");
 title("UAV Separation");
+
+%% Controlled crossing on the same inflated Budapest map
+[crossingResult,crossingFigure] = budapestCrossingExperiment(sv,groundHeight);

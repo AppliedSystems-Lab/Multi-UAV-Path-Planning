@@ -11,9 +11,9 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | LiDAR mapping | Yes | Yes in current runs | Used successfully by both planners | Accuracy study, self-return analysis, and cache | Validate map quality and cache it with metadata |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
-| Two-UAV planning | Partial | Yes as independent planning | Both seeded paths validated; minimum separation 50.41 m | Threshold, conflict resolution, and replanning | Add configurable separation threshold and deterministic test scenario |
+| Two-UAV planning | Partial | Independent RRT* routes and controlled crossing | Seeded routes had 50.41 m sampled separation. A 2 s delay cleared the 10 m threshold on the fixed crossing | Scheduling for general trajectories | Extend the detector to multi-leg routes |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | Four route-validation tests pass | Scenario, mission, and planner smoke tests | Add cached-map integration tests |
+| Automated tests | Partial | Yes | Four route-validation tests and four crossing tests pass | Scenario, mission, and planner smoke tests | Add cached-map integration tests |
 
 ## Implemented milestone
 
@@ -28,7 +28,12 @@ free RRT* path is dynamically flyable by a physical UAV.
 
 ## Test evidence
 
-- `runtests("tests")`: 4 passed, 0 failed.
+- 12 December 2026: `runtests("tests")` ran eight tests, all passed.
+- The controlled crossing used two 68 m ENU legs through the Budapest scene
+  origin in plan view, at 40 m above the terrain height at that origin. Both
+  legs passed the 0.5 m motion check on the 3 m inflated map. Delaying UAV 2
+  by 2 s raised minimum separation from 0 to 11.31 m. The 10 m threshold is
+  an experiment parameter for vehicle-center distance.
 - `Autonomous_Planner.m` after integration: completed; 329.26 m across six
   segments, all validated, with a 41.16 s trajectory duration.
 - `Multi_UAV_Planner.m` after integration: completed; both routes passed state
