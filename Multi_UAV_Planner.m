@@ -1,6 +1,7 @@
 clear;
 clc;
 close all;
+rng(0,"twister"); % Repeatable survey before the independent planner seeds.
 %set the env
 simTime = 135;
 scene = uavScenario(ReferenceLocation=[47.507014314851375, 19.04718380067424 0], ...
@@ -159,27 +160,22 @@ goal1 = [100 80 groundHeight+40 1 0 0 0];
 % UAV2: SE -> NW
 start2 = [100 -80 groundHeight+40 1 0 0 0];
 goal2 = [-80 80 groundHeight+40 1 0 0 0];
-%% Check start and goal for both Uavs
+%% Check start and goal for both UAVs
+if ~all(isStateValid(sv,[start1; goal1; start2; goal2]))
+    error("UAV:Planning:InvalidEndpoint","Check the four endpoints against the inflated map.")
+end
 
-start1Valid = isStateValid(sv,start1)
-goal1Valid = isStateValid(sv,goal1)
-
-start2Valid = isStateValid(sv,start2)
-goal2Valid = isStateValid(sv, goal2)
-
-%% Plan collision-free path ???
-
-
-
-%Uav - 1
+%% Original independent routes
 rng(1,"twister");
+planningClock = tic;
 [pathUAV1,infoUAV1] = plan(planner,start1,goal1);
+planningTime1 = toc(planningClock);
 
 metricsUAV1 = validatePlannedPath( ...
     pathUAV1, sv, start1, goal1, GoalTolerance=3);
 
 %Uav - 2
-rng(2,"twister")
+rng(2,"twister");
 [pathUAV2,infoUAV2] = plan(planner,start2,goal2);
 
 metricsUAV2 = validatePlannedPath( ...
@@ -305,7 +301,7 @@ end
 [minSeparation,minIndex] = min(separation);
 minTime = timeVector(minIndex);
 
-fprintf("Minimum UAV separation: %.2f m\n",minSeparation);
+fprintf("Sampled waypointTrajectory minimum: %.2f m\n",minSeparation);
 fprintf("Closest approach time: %.2f s\n",minTime);
 
 figure;
@@ -315,7 +311,37 @@ grid on;
 
 xlabel("Time (s)");
 ylabel("UAV Separation (m)");
-title("UAV Separation");
+title("Original RRT* routes | sampled every 0.5 s");
 
 %% Controlled crossing on the same inflated Budapest map
 [crossingResult,crossingFigure] = budapestCrossingExperiment(sv,groundHeight);
+
+%% Multi-leg RRT* scheduling on the same map
+% Keep the first vehicle's route. Seed 8 reproduces a closer encounter
+% than seed 2 using the same second delivery endpoints.
+separationThreshold = 10; % metres between vehicle centers
+rng(8,"twister");
+planningClock = tic;
+[alternatePath,alternateInfo] = plan(planner,start2,goal2);
+planningTime2 = toc(planningClock);
+alternateMetrics = validatePlannedPath(alternatePath,sv,start2,goal2,GoalTolerance=3);
+alternateWaypoints = alternatePath.States(:,1:3);
+scheduleClock = tic;
+coordination = resolveCrossingDelay(waypoints1,alternateWaypoints,cruiseSpeed,separationThreshold);
+coordination.SchedulingSeconds = toc(scheduleClock);
+coordination.PlanningSeconds = [planningTime1 planningTime2];
+fprintf("\nRRT* coordination | %.2f and %.2f m | %.2f m/s\n", ...
+    metricsUAV1.PathLength,alternateMetrics.PathLength,cruiseSpeed);
+fprintf("RRT* planning: %.4f + %.4f s. Scheduling: %.4f s.\n", ...
+    coordination.PlanningSeconds,coordination.SchedulingSeconds);
+for stage = ["Before","After"]
+    flight = coordination.(stage);
+    if isempty(flight)
+        fprintf("No whole-second delay meets the %.2f m threshold.\n",separationThreshold);
+        break
+    end
+    fprintf("%s | delay %g s | minimum %.3f m at %.3f s | below threshold %.3f s | arrivals %.3f / %.3f s | finish %.3f s\n", ...
+        stage,flight.Delay,flight.Minimum,flight.ClosestTime,flight.ConflictDuration, ...
+        flight.ArrivalTimes,max(flight.ArrivalTimes));
+end
+coordinationFigure = showCoordinatedFlights(map3D,coordination);

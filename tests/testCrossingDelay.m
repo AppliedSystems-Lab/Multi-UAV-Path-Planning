@@ -39,3 +39,40 @@ function testSharedDestinationRemainsInConflict(tc)
 r = resolveCrossingDelay([-12 0 0; 0 0 0],[0 -20 0; 0 0 0],8,5);
 verifyEmpty(tc,r.After);
 end
+
+function testClimbAndTurnAcrossWaypoint(tc)
+% Each UAV travels 2 m vertically, then crosses the other at t=5 s.
+a = [-3 0 -2; -3 0 0; 0 0 0; 3 0 0];
+b = [0 -3 2; 0 -3 0; 0 3 0];
+r = resolveCrossingDelay(a,b,1,1);
+verifyEqual(tc,r.Before.ClosestTime,5,"AbsTol",1e-12);
+verifyEqual(tc,r.Before.Minimum,0,"AbsTol",1e-12);
+verifyEqual(tc,r.Before.ConflictDuration,sqrt(2),"AbsTol",1e-12);
+verifyEqual(tc,r.After.Delay,2);
+verifyEqual(tc,r.After.Minimum,sqrt(2),"AbsTol",1e-12);
+verifyEqual(tc,r.After.ConflictDuration,0);
+verifyEqual(tc,r.After.Position2(r.After.Time<=2,:), ...
+    repmat(b(1,:),nnz(r.After.Time<=2),1));
+verifyEqual(tc,r.After.Position1(end,:),a(end,:));
+verifyEqual(tc,r.After.Position2(end,:),b(end,:));
+end
+
+function testTwoEncountersWithAltitudeChanges(tc)
+a = [-2 0 0; 2 0 0; -2 0 0];
+b = [0 0 -2; 0 0 2; 0 0 -2];
+r = resolveCrossingDelay(a,b,1,1);
+verifyEqual(tc,r.Before.ConflictDuration,2*sqrt(2),"AbsTol",1e-12);
+verifyEqual(tc,r.Before.ClosestTime,2,"AbsTol",1e-12);
+end
+
+function testParallelFlightAndArrivalHold(tc)
+% 2 s together, then UAV 2 moves another sqrt(3) m before exiting.
+r = resolveCrossingDelay([0 0 0; 2 0 0],[0 1 0; 6 1 0],1,2);
+verifyEqual(tc,r.Before.ConflictDuration,2+sqrt(3),"AbsTol",1e-12);
+verifyEmpty(tc,r.After);
+end
+
+function testRepeatedWaypointRejected(tc)
+verifyError(tc,@() resolveCrossingDelay([0 0 0; 1 0 0; 1 0 0], ...
+    [0 0 0; 1 1 1],1,1),"UAV:Crossing:ZeroLength");
+end

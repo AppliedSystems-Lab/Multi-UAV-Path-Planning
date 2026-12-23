@@ -11,9 +11,22 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | LiDAR mapping | Yes | Yes in current runs | Used successfully by both planners | Accuracy study, self-return analysis, and cache | Validate map quality and cache it with metadata |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
-| Two-UAV planning | Partial | Independent RRT* routes and controlled crossing | Seeded routes had 50.41 m sampled separation. A 2 s delay cleared the 10 m threshold on the fixed crossing | Scheduling for general trajectories | Extend the detector to multi-leg routes |
+| Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay to meet the 10 m threshold | Acceleration and turn constraints | Check feasible turn profiles against the map and separation threshold |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | Four route-validation tests and four crossing tests pass | Scenario, mission, and planner smoke tests | Add cached-map integration tests |
+| Automated tests | Partial | Yes | Four route-validation tests and eight scheduling tests pass | Scenario, mission, and planner smoke tests | Add cached-map integration tests |
+
+## Multi-leg coordination
+
+The scheduler tries whole-second delays for UAV 2, starting at zero. Both
+vehicles hold their endpoints outside flight time. Once UAV 1 has finished,
+waiting longer only extends the same hold. An empty `After` means that no
+tested delay worked. Each trial uses the same validated ENU polylines.
+
+The closest distance and total time below threshold come from linear relative
+motion on each interval between waypoint times. Playback samples are for
+display. A separate 0.1 ms numerical sweep confirmed the first passing delay
+of 3 s on the Budapest routes (seeds 1 and 8). The minimum increased from
+6.979 to 12.459 m and time below 10 m fell from 1.403 s to zero.
 
 ## Implemented milestone
 

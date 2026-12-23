@@ -30,6 +30,23 @@ To isolate the effect of departure time, I used two straight 68 m routes across 
 
 **Two seconds was the first delay that met the 10 m threshold** I chose for this experiment. UAV 1 still arrived at 8.50 s. For these straight legs the code calculates closest approach between samples and includes the time each drone spends waiting at its start or destination.
 
+## What changes when the drones turn?
+
+I kept the same Budapest delivery locations and used RRT* seeds 1 and 8 to get a pair of routes that pass close together. The first drone follows six segments and the second follows seven. Both change altitude along the way.
+
+The surprising part was that **waiting one second made the conflict worse**. It put the second drone closer to the first one as their routes converged.
+
+| UAV 2 delay | Closest distance | Time below 10 m | Both deliveries complete |
+|---:|---:|---:|---:|
+| 0 s | 6.98 m | 1.40 s | 45.67 s |
+| 1 s | 2.88 m | 1.88 s | 46.67 s |
+| 2 s | 6.62 m | 1.47 s | 47.67 s |
+| 3 s | 12.46 m | 0 s | 48.67 s |
+
+![Budapest RRT* routes and both drones at their closest approach after a three second delay](Results/figures/Budapest_RRT_Coordination.png)
+
+For this comparison each drone flies at 8 m/s along the validated line segments and changes direction instantly at each waypoint. The scheduler checks the entire time between consecutive turns, departures and arrivals. The moving markers follow that same model. The earlier 50.41 m result uses a different second route (seed 2) and sampled `waypointTrajectory` positions.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
@@ -38,10 +55,12 @@ I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Nav
 Multi_UAV_Planner
 ```
 
-This builds the map, plans the two RRT* routes, and opens the crossing comparison as its final figure. The LiDAR survey takes most of the time. Once the map is built, you can try a different separation threshold without repeating the survey. This example uses 15 m.
+This builds the map, runs the original routes and straight crossing, then plays both scheduled flights at four times simulation speed. Playback ends with a view of closest approach. The console reports planning and scheduling times separately. You can replay the flights or try another separation threshold without repeating the survey.
 
 ```matlab
-[result, fig] = budapestCrossingExperiment(sv, groundHeight, 15);
+showCoordinatedFlights(map3D, coordination, 1)  % replay at real time
+trial = resolveCrossingDelay(waypoints1, alternateWaypoints, cruiseSpeed, 15);
+showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 ```
 
 | To explore | Run |
@@ -62,6 +81,6 @@ assertSuccess(results);
 
 The planners use **East, North, Up** coordinates in metres. The fixed single-drone mission uses **North, East, Down**. To plot one of its waypoints in the scene, convert it with `enu = [ned(2), ned(1), -ned(3)]`.
 
-The crossing result applies to straight, level flight at constant speed. The RRT* experiments check route geometry against a simulated map. Testing acceleration, turning limits and closed-loop tracking is still ahead. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
+The RRT* experiments check route geometry against a simulated map. Testing acceleration, turning limits and closed-loop tracking is still ahead. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
 
 Next I want to reuse the LiDAR map between runs, so changing a delivery route doesn’t require flying the survey again. The [development notes](DEVELOPMENT_STATUS.md) record which experiments have been run and where the remaining gaps are.
