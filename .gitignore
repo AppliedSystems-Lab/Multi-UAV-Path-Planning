@@ -28,6 +28,7 @@ codegen/
 
 # Cache files
 *.slxc
+/cache/budapest/
 
 # Cloud based storage dotfile
 .MATLABDriveTag

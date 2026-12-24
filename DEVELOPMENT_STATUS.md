@@ -5,15 +5,52 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 
 | Subsystem | Implemented | Working | Tested | Missing | Recommended next action |
 |---|---|---|---|---|---|
-| Budapest environment | Yes | Yes | Loaded from GMTED terrain and included OSM data | Cached build artifact and input fingerprint | Add validated environment and map caching |
+| Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
 | Interactive logistics mission | Partial | Unverified | Static analysis only because four `ginput` selections are required | Reproducible route input and automated completion check | Accept saved waypoints as an optional input |
-| LiDAR mapping | Yes | Yes in current runs | Used successfully by both planners | Accuracy study, self-return analysis, and cache | Validate map quality and cache it with metadata |
+| LiDAR mapping | Yes | Yes | Both planners share an inflated map across sessions | Accuracy and self-return analysis | Compare scanned surfaces with the original meshes |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
 | Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay to meet the 10 m threshold | Acceleration and turn constraints | Check feasible turn profiles against the map and separation threshold |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | Four route-validation tests and eight scheduling tests pass | Scenario, mission, and planner smoke tests | Add cached-map integration tests |
+| Automated tests | Partial | Yes | Five cache, four route and eight scheduling tests pass | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Shared Budapest survey
+
+`budapestSurvey.m` builds the live scene, platform and sensor for each run.
+It seeds the survey independently and restores the caller's random state.
+The saved map already includes obstacle inflation. Only a fresh survey calls
+`inflate`. The two planners use the same local MAT file and cache key.
+
+The key includes a schema version, MATLAB version, the OSM and builder file
+digests, the terrain mesh vertices and faces, origin height, resolution and
+inflation radius. Changes to the survey path, frames, bounds, mesh, mounting
+or LiDAR settings in the builder invalidate the file. The loader also checks
+the map class and resolution. A failed survey leaves the last file intact.
+New files are saved in the cache directory and renamed after the save completes.
+
+### MATLAB R2026a Update 3 benchmark
+
+Wall time in seconds, with hidden figures and playback enabled. Full script
+times include scene and map preparation and exclude MATLAB startup.
+
+| Planner | Fresh scene + map | Cached scene + map | Full fresh run | Full cached run |
+|---|---:|---:|---:|---:|
+| Autonomous | 162.916 | 7.654 | 249.765 | 98.906 |
+| Multi-UAV | 189.359 | 7.317 | 253.072 | 52.902 |
+
+These are individual runs in separate MATLAB sessions. Some benchmarks
+overlapped. An additional cached multi-UAV run during overlap took 136.658 s,
+including 81.847 s for scene and map preparation. The table uses the isolated
+multi-UAV repeat. Timing varies with workload and live scene setup.
+
+The multi-UAV planner built the first cache. The single-UAV planner reused it,
+then rebuilt it with `ForceRebuild=true` for the reverse check. MATLAB
+`isequal` confirmed matching single-flight waypoints, arrival times and last
+playback position. All three multi-UAV waypoint arrays, the original sampled
+separation curve, the straight crossing results and the multi-leg before/after
+schedules matched exactly. The fast tests cover cache reuse, changed inputs,
+forced refresh, invalid payloads, interrupted builds and truncated files.
 
 ## Multi-leg coordination
 

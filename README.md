@@ -55,7 +55,7 @@ I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Nav
 Multi_UAV_Planner
 ```
 
-This builds the map, runs the original routes and straight crossing, then plays both scheduled flights at four times simulation speed. Playback ends with a view of closest approach. The console reports planning and scheduling times separately. You can replay the flights or try another separation threshold without repeating the survey.
+This loads or builds the Budapest map, runs the original routes and straight crossing, then plays both scheduled flights at four times simulation speed. Playback ends with a view of closest approach. The console reports planning and scheduling times separately. You can replay the flights or try another separation threshold without repeating the survey.
 
 ```matlab
 showCoordinatedFlights(map3D, coordination, 1)  % replay at real time
@@ -70,7 +70,20 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 | Takeoff, delivery hover, return and landing | `mission` (click four points in open terrain) |
 | Satellite visibility and multipath along a flight | `GNSS_Multipath_Effect` |
 
-Run the route and crossing tests from the project root.
+## Reusing the LiDAR survey
+
+The first time you run `Autonomous_Planner` or `Multi_UAV_Planner`, MATLAB flies the survey and saves the inflated occupancy map in `cache/budapest/occupancy.mat`. Both scripts use that file, even after you restart MATLAB. You can change delivery points, RRT* seeds or departure times without flying the survey again.
+
+Each run still creates the Budapest scene for visualization and checks the terrain geometry and OpenStreetMap file. Changes to either, the MATLAB version, the survey code (including sensor settings), map resolution or inflation radius trigger a fresh survey. Keep survey settings in `budapestSurvey.m`. Even a comment edit in that file triggers a rebuild.
+
+```matlab
+disp(cacheInfo)                       % after either planner, see Hit, File and Seconds
+budapestSurvey(ForceRebuild=true);    % refresh the shared map for the next run
+```
+
+The timing covers scene preparation and map loading or generation. Planning and playback take additional time. The cache is local and Git ignores it. A damaged or missing file can be rebuilt from the original inputs.
+
+Run the cache, route and crossing tests from the project root.
 
 ```matlab
 results = runtests("tests");
@@ -83,4 +96,4 @@ The planners use **East, North, Up** coordinates in metres. The fixed single-dro
 
 The RRT* experiments check route geometry against a simulated map. Testing acceleration, turning limits and closed-loop tracking is still ahead. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
 
-Next I want to reuse the LiDAR map between runs, so changing a delivery route doesn’t require flying the survey again. The [development notes](DEVELOPMENT_STATUS.md) record which experiments have been run and where the remaining gaps are.
+The [development notes](DEVELOPMENT_STATUS.md) include the timing comparison and the checks I used to verify that loading the map gives the same results.

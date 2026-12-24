@@ -1,126 +1,18 @@
 clear;
 clc;
 close all;
-%set the env
-simTime = 135;
-scene = uavScenario(ReferenceLocation=[47.507014314851375, 19.04718380067424 0], ...
-    UpdateRate=2,StopTime=simTime);
-xTerrainLimits = [-200 200];
-yTerrainLimits = [-200 200];
-addMesh(scene,"terrain",{'gmted2010',xTerrainLimits,yTerrainLimits},[0.6,0.6,0.6]);
-xBuildingLimits = [-150 150];
-yBuildingLimits = [-150 150];
-addMesh(scene,"buildings",{"Geo_data/budapest.osm",xBuildingLimits,yBuildingLimits,"auto"},[0.6431,0.8706,0.6275]);
-groundHeight = terrainHeight(scene,0,0);
-fprintf("Ground H: %.2f m \n",groundHeight);
+%% Shared Budapest survey and inflated ENU occupancy map
+[map3D,groundHeight,scene,mappingUAV,cacheInfo] = budapestSurvey();
 
-
-%map the fl
-mappingAltitude = groundHeight + 70;
-mappingWaypoints = [
-    -120 -120 mappingAltitude
-    120 -120 mappingAltitude
-    120 -60 mappingAltitude
-    -120 -60 mappingAltitude
-    -120 0 mappingAltitude
-    120 0 mappingAltitude
-    120 60 mappingAltitude
-    -120 60 mappingAltitude
-    -120 120 mappingAltitude
-    120 120 mappingAltitude
-    ];
-mappingTime = 0 : 15 : 135;
-
-%traj
-orientation = quaternion([0 0 0],"eulerd","ZYX","frame");
-orientations = repmat(orientation,10,1);
-mappingTrajectory = waypointTrajectory( ...
-    "Waypoints",mappingWaypoints, ...
-    "Orientation",orientations, ...
-    "TimeOfArrival",mappingTime, ...
-    "SampleRate",2, ...
-    "ReferenceFrame","ENU");
-%uav
-mappingUAV = uavPlatform( ...
-    "MappingUAV", ...
-    scene, ...
-    "Trajectory",mappingTrajectory, ...
-    "ReferenceFrame","ENU");
-
-updateMesh( ...
-    mappingUAV, ...
-    "quadrotor", ...
-    {8}, ...
-    [1 0 0], ...
-    eye(4));
-%% Add LiDAR
-
-lidarModel = uavLidarPointCloudGenerator( ...
-    "AzimuthResolution",0.6, ...
-    "ElevationLimits",[-90 -20], ...
-    "ElevationResolution",2.5, ...
-    "MaxRange",200, ...
-    "UpdateRate",2, ...
-    "HasOrganizedOutput",true);
-
-lidar = uavSensor( ...
-    "Lidar", ...
-    mappingUAV, ...
-    lidarModel, ...
-    "MountingLocation",[0 0 -1], ...
-    "MountingAngles",[0 0 0]);
-
-%% Create empty 3D occupancy map
-
-map3D = occupancyMap3D(1);
 figure;
-
-[ax,plotFrames] = show3D(scene);
-
+ax = show3D(scene);
 xlim(ax,[-200 200]);
 ylim(ax,[-200 200]);
 zlim(ax,[140 250]);
-
 view(ax,[-45 30]);
 axis(ax,"equal");
 
-setup(scene);
-
-while scene.IsRunning
-
-    % Read latest LiDAR scan
-    [isUpdated,lidarTime,ptCloud] = read(lidar);
-
-    if isUpdated
-
-        % Get LiDAR pose in the ENU world frame
-        sensorPose = getTransform( ...
-            scene.TransformTree, ...
-            "ENU", ...
-            "MappingUAV/Lidar", ...
-            lidarTime);
-
-        % Remove invalid LiDAR points
-        validCloud = removeInvalidPoints(ptCloud);
-
-        % Add scan to occupancy map
-        insertPointCloud( ...
-            map3D, ...
-            [sensorPose(1:3,4)' tform2quat(sensorPose)], ...
-            validCloud, ...
-            500);
-    end
-
-    % Advance UAV
-    advance(scene);
-
-    % Generate new sensor data
-    updateSensors(scene);
-
-end
 %% Show generated occupancy map
-
-inflate(map3D,3);
 figure;
 
 show(map3D);
@@ -239,8 +131,6 @@ plannedTrajectory = waypointTrajectory( ...
     "TimeOfArrival",plannedTime, ...
     "SampleRate",2, ...
     "ReferenceFrame","ENU");
-%resetting
-restart(scene);
 
 figure;
 flightAx = show3D(scene);
