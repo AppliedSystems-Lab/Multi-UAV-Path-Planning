@@ -47,6 +47,22 @@ The surprising part was that **waiting one second made the conflict worse**. It 
 
 For this comparison each drone flies at 8 m/s along the validated line segments and changes direction instantly at each waypoint. The scheduler checks the entire time between consecutive turns, departures and arrivals. The moving markers follow that same model. The earlier 50.41 m result uses a different second route (seed 2) and sampled `waypointTrajectory` positions.
 
+## What happens when a third drone joins?
+
+I added a third delivery across Budapest and tried the same three-second delay that worked for the first two drones. It brought UAVs 2 and 3 within **0.39 m** of each other.
+
+I kept all three routes fixed and let the scheduler choose which drone should wait. Delaying UAV 1 by just one second kept every pair above 10 m. UAV 2 had the longest flight and still finished at 45.67 s, so that one second of waiting cost us nothing on the final delivery time.
+
+| Departures for UAVs 1, 2, 3 | Closest 1 and 2 | Closest 1 and 3 | Closest 2 and 3 | Last arrival |
+|---|---:|---:|---:|---:|
+| Together | 6.98 m | 25.38 m | 12.72 m | 45.67 s |
+| UAV 2 waits 3 s | 12.46 m | 25.38 m | 0.39 m | 48.67 s |
+| UAV 1 waits 1 s | 12.85 m | 26.56 m | 12.72 m | 45.67 s |
+
+![Three Budapest routes with synchronized positions and closest pair distances for three departure schedules](Results/figures/Budapest_Three_UAVs.png)
+
+The chart follows whichever pair is closest at each instant. The map shows the chosen schedule at 17.23 s, when UAVs 2 and 3 are closest. The 10 m threshold is a simulation setting. The drones hold their positions before departure and after arrival.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
@@ -55,10 +71,13 @@ I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Nav
 Multi_UAV_Planner
 ```
 
-This loads or builds the Budapest map, runs the original routes and straight crossing, then plays both scheduled flights at four times simulation speed. Playback ends with a view of closest approach. The console reports planning and scheduling times separately. You can replay the flights or try another separation threshold without repeating the survey.
+This loads or builds the Budapest map, runs the earlier two-drone experiments and finishes with the three-drone replay at four times simulation speed. The console prints the minimum distance, closest approach time and time below the threshold for each pair. You can replay the flights or try a different threshold without repeating the survey.
 
 ```matlab
-showCoordinatedFlights(map3D, coordination, 1)  % replay at real time
+showCoordinatedFlights(map3D, fleet, 1)         % three drones at real time
+trialFleet = scheduleThreeUAVs(fleetRoutes, cruiseSpeed, 15);
+showCoordinatedFlights(map3D, trialFleet, 0)    % inspect closest approach
+showCoordinatedFlights(map3D, coordination, 1)  % original two-drone replay
 trial = resolveCrossingDelay(waypoints1, alternateWaypoints, cruiseSpeed, 15);
 showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 ```

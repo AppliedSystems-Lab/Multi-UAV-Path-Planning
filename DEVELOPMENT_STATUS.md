@@ -12,8 +12,26 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
 | Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay to meet the 10 m threshold | Acceleration and turn constraints | Check feasible turn profiles against the map and separation threshold |
+| Three-UAV scheduling | Working in simulation | Joint departure search and synchronized playback | Seeds 1, 8 and 24 met 10 m separation with one second of total waiting | Fixed speed and instantaneous turns | Test with constrained turn profiles |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | Five cache, four route and eight scheduling tests pass | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | Five cache, four route, eight crossing and four fleet tests pass | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Three-UAV experiment
+
+The three independent RRT* routes measured 329.26, 365.35 and 312.70 m.
+All passed the existing state and motion checks on the inflated map.
+`scheduleThreeUAVs` searches whole-second departures in order of total wait
+(default budget 15 s across the fleet). It breaks ties by earliest last
+arrival, then by departure order in the search. A common shift of all three
+departures only adds an initial hold, so at least one drone leaves at zero.
+An empty `After` means the search exhausted its budget.
+
+`evaluateFlightSchedule` splits time at every waypoint event and evaluates
+each pair continuously through the final arrival. Durations below threshold
+are per pair and can overlap. At 8 m/s with a 10 m threshold, departures
+[1, 0, 0] s gave a minimum of 12.716 m and zero conflict time for every pair.
+A separate 0.1 ms sampling check confirmed distances and durations for five
+schedules, including the previous two-drone decision [0, 3, 0] s.
 
 ## Shared Budapest survey
 

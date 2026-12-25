@@ -236,3 +236,44 @@ for stage = ["Before","After"]
         flight.ArrivalTimes,max(flight.ArrivalTimes));
 end
 coordinationFigure = showCoordinatedFlights(map3D,coordination);
+
+%% Three deliveries, one shared departure schedule
+% The first two flights reuse the validated routes from seeds 1 and 8.
+start3 = [80 100 groundHeight+40 1 0 0 0];
+goal3 = [-80 -100 groundHeight+40 1 0 0 0];
+if ~all(isStateValid(sv,[start3; goal3]))
+    error("UAV:Planning:InvalidEndpoint","Check UAV 3 endpoints against the inflated map.")
+end
+rng(24,"twister");
+planningClock = tic;
+pathUAV3 = plan(planner,start3,goal3);
+planningTime3 = toc(planningClock);
+metricsUAV3 = validatePlannedPath(pathUAV3,sv,start3,goal3,GoalTolerance=3);
+fleetRoutes = {waypoints1,alternateWaypoints,pathUAV3.States(:,1:3)};
+scheduleClock = tic;
+fleet = scheduleThreeUAVs(fleetRoutes,cruiseSpeed,separationThreshold);
+fleet.SchedulingSeconds = toc(scheduleClock);
+fleet.PlanningSeconds = [planningTime1 planningTime2 planningTime3];
+fprintf("\nThree UAVs | route lengths %.2f / %.2f / %.2f m | planning %.4f s | scheduling %.4f s\n", ...
+    metricsUAV1.PathLength,alternateMetrics.PathLength,metricsUAV3.PathLength, ...
+    sum(fleet.PlanningSeconds),fleet.SchedulingSeconds);
+% Check whether adding UAV 3 invalidates the two-vehicle decision.
+if ~isempty(coordination.After)
+    fleet.PairOnly = evaluateFlightSchedule(fleetRoutes,[0 coordination.After.Delay 0], ...
+        cruiseSpeed,separationThreshold);
+end
+for stage = ["Before","PairOnly","After"]
+    if ~isfield(fleet,stage)
+        continue
+    end
+    flight = fleet.(stage);
+    if isempty(flight)
+        fprintf("No schedule met %.2f m within %g s total wait.\n",fleet.Threshold,fleet.MaxTotalDelay);
+        break
+    end
+    fprintf("%s | departures [%g %g %g] s | arrivals [%.2f %.2f %.2f] s | finish %.2f s\n", ...
+        stage,flight.Delays,flight.ArrivalTimes,max(flight.ArrivalTimes));
+    disp(table(flight.Pairs,flight.PairMinimum,flight.PairClosestTime,flight.ConflictDuration, ...
+        VariableNames=["Pair","Minimum_m","ClosestTime_s","BelowThreshold_s"]));
+end
+fleetFigure = showCoordinatedFlights(map3D,fleet);
