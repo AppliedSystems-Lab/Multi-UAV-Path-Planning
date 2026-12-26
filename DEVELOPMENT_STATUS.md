@@ -12,10 +12,58 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
 | Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay at constant speed | Two-UAV delay search still assumes instant turns | Compare with the constrained evaluator |
-| Three-UAV scheduling | Yes | Nominal and uncertainty-aware departures | 0 of 100 matched trials below 10 m with departures [6, 0, 3] s | Scheduling assumes exact tracking and a fixed speed cap per flight | Include tracking margins in route validation |
-| Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 of 100 combined runs entered unknown space | Synthetic wind and no actuator limits | Inspect survey coverage near UAV 2 leg 6 and UAV 3 leg 2 |
+| Three-UAV scheduling | Yes | Nominal and uncertainty-aware departures | 0 of 100 matched trials below 10 m with departures [6, 0, 3] s | Scheduling assumes exact tracking and a fixed speed cap per flight | Evaluate pairwise margins under larger gusts |
+| Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 original warnings, 32 with extra scans, zero after route adjustment | Synthetic wind and no actuator limits | Test offset controller saturation |
+| Tracking-aware obstacle avoidance | Yes | Static route adjustment and conservative map fusion | All revised legs cleared the 4 m margin | Fixed endpoints and bounded waypoint search | Try additional delivery locations |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 38 tests pass, including five tracking tests | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 43 tests pass, including five corridor and replay tests | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Tracking-aware route comparison
+
+The supplemental survey uses three 2 Hz north–south passes at eastings
+−88, −64 and 60 m, with 1° vertical LiDAR resolution. The two surveys
+use separate caches and each receives 3 m obstacle inflation once.
+`combineSurveyMaps` merges their classifications in a copy of the first
+map. Occupied takes priority over free, and free over unknown. A layer
+by layer comparison verified that rule on all 9,201,600 planning voxels.
+Unknown cells fell from 4,109,440 to 3,889,231. The new survey also marked
+2,134 previously free voxels occupied.
+
+`trackingAwareRoute` checks the entire straight segment against voxel
+centers within the tracking margin plus half a voxel diagonal. This
+conservative bound includes every voxel the 4 m corridor could touch.
+On the original corridors, 575 of 74,247 distinct cells were unknown.
+Extra scans lowered that count to 500. The revised corridors contain
+only cells classified as free.
+
+Each interior waypoint can stay put or move up to 8 m along one ENU
+axis in 1 m steps. Dynamic programming minimizes total displacement across
+the route. A final motion check validates each chosen leg. The search
+reports failure if no candidate clears the margin or the fleet has no
+schedule within its 15 s wait budget. This is offline route planning.
+
+The 4 m design margin was selected using the earlier 3.67 m peak error.
+The first comparison holds the routes fixed and changes only the survey.
+The second runs the revised routes on the merged map with the same speed
+caps, launch errors and per-aircraft noise histories. Revised durations
+can change the sizes of the random matrices. `ReferenceDurations_s`
+preserves the original draws and a separate stream extends longer runs.
+A 1 ms replay confirmed matching offsets during the common time spans,
+zero invalid samples and continuous minima within 0.000002 m of the
+sampled values. Separation is checked continuously. Map warnings in
+the CSV use 0.01 s samples.
+
+The extra 100 trials used independent uniform launch and speed errors
+from `2*rand(stream,100,6)-1` with local MT19937 seed 314159. Columns 1–3
+shift the planned departures and columns 4–6 shift the 8 m/s speed caps.
+Wind seeds were 10101 through 10200. The closest pass was 15.99 m, peak
+sampled tracking error was 3.18 m and no map samples were invalid.
+
+```matlab
+Multi_UAV_Planner
+writetable(tracking.Trials,"Results/Budapest_Tracking_Trials.csv")
+exportgraphics(trackingFigure,"Results/figures/Budapest_Tracking_Trials.png",Resolution=130)
+```
 
 ## Wind and tracking experiment
 

@@ -2,6 +2,7 @@ function [map3D,groundHeight,scene,mappingUAV,cacheInfo] = budapestSurvey(option
 %BUDAPESTSURVEY Create the live ENU scene and reuse its inflated LiDAR map.
 arguments
     options.ForceRebuild (1,1) logical = false
+    options.CrossPasses (1,1) logical = false
     options.Resolution (1,1) double {mustBeFinite,mustBePositive} = 1
     options.InflationRadius (1,1) double {mustBeFinite,mustBePositive} = 3
 end
@@ -17,6 +18,15 @@ rate = 2;
 surveyXY = [-120 -120; 120 -120; 120 -60; -120 -60; -120 0; ...
     120 0; 120 60; -120 60; -120 120; 120 120];
 times = (0:size(surveyXY,1)-1)*15;
+elevationStep = 2.5;
+if options.CrossPasses
+    % Independent north/south passes over the tight corridors. The west
+    % side gets a second view from the east of UAV 2's sixth leg.
+    surveyXY = [-88 90; -88 -55; -64 -55; -64 90; 60 90; 60 -15];
+    times = [0 18 23 41 53 67];
+    elevationStep = 1;
+    cacheFile = fullfile(root,"cache","budapest","occupancy-cross.mat");
+end
 scene = uavScenario(ReferenceLocation=[47.507014314851375 19.04718380067424 0], ...
     UpdateRate=rate,StopTime=times(end));
 addMesh(scene,"terrain",{"gmted2010",[-200 200],[-200 200]},[0.6 0.6 0.6]);
@@ -32,7 +42,7 @@ trajectory = waypointTrajectory(Waypoints=[surveyXY repmat(groundHeight+70,count
 mappingUAV = uavPlatform("MappingUAV",scene,Trajectory=trajectory,ReferenceFrame="ENU");
 updateMesh(mappingUAV,"quadrotor",{8},[1 0 0],eye(4));
 model = uavLidarPointCloudGenerator(AzimuthResolution=0.6,ElevationLimits=[-90 -20], ...
-    ElevationResolution=2.5,MaxRange=200,UpdateRate=rate,HasOrganizedOutput=true);
+    ElevationResolution=elevationStep,MaxRange=200,UpdateRate=rate,HasOrganizedOutput=true);
 lidar = uavSensor("Lidar",mappingUAV,model,MountingLocation=[0 0 -1],MountingAngles=[0 0 0]);
 
 % Hash this builder so edits to bounds, flight, sensor or scan processing
@@ -44,6 +54,7 @@ key.OSM = fileDigest(osmFile);
 key.TerrainVertices = cellfun(@(m) m.Vertices,terrain,UniformOutput=false);
 key.TerrainFaces = cellfun(@(m) m.Faces,terrain,UniformOutput=false);
 key.GroundHeight = groundHeight;
+key.CrossPasses = options.CrossPasses;
 key.Resolution = options.Resolution;
 key.InflationRadius = options.InflationRadius;
 [map3D,hit] = cachedOccupancyMap(cacheFile,key, ...

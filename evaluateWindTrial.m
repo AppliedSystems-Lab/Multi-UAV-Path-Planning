@@ -9,14 +9,28 @@ arguments
     options.GustStd (1,1) double {mustBeNonnegative,mustBeFinite} = 1
     options.BiasStd (1,1) double {mustBeNonnegative,mustBeFinite} = 0.5
     options.SampleStep (1,1) double {mustBePositive,mustBeFinite} = 0.01
+    options.ReferenceDurations (1,:) double {mustBeNonnegative,mustBeFinite} = []
 end
 stream = RandStream('mt19937ar','Seed',seed);
 heading = 2*pi*rand(stream);
 trial.Wind_mps = options.MaxWind*rand(stream)*[cos(heading) sin(heading) 0];
 finish = max(flight.ArrivalTimes);
 profiles = flight.Profiles;
-errors = arrayfun(@(d) response(stream,d,finish,trial.Wind_mps, ...
-    options.GustStd,options.BiasStd),flight.Delays);
+% The original random matrices depend on each flight's duration. Draw
+% those same matrices in UAV order even if the revised route is shorter.
+durations = options.ReferenceDurations;
+if isempty(durations)
+    durations = finish-flight.Delays;
+elseif numel(durations) ~= numel(profiles)
+    error("UAV:Wind:Durations","Provide a reference duration for each UAV.")
+end
+tail = RandStream('mt19937ar','Seed',mod(seed+2^31,2^32));
+responses = cell(size(profiles));
+for k = 1:numel(profiles)
+    responses{k} = response(stream,tail,durations(k),flight.Delays(k),finish, ...
+        trial.Wind_mps,options.GustStd,options.BiasStd);
+end
+errors = [responses{:}];
 
 % Split at both controller updates and reference phase changes. Within
 % each resulting interval the reference and the offset are quadratic.
@@ -64,14 +78,15 @@ switch model
 end
 end
 
-function p = response(stream,launch,finish,wind,gustStd,biasStd)
+function p = response(stream,tail,duration,launch,finish,wind,gustStd,biasStd)
 % No drift before release. After reaching its destination the UAV keeps
 % tracking the hover position until the last scheduled arrival.
 step = 0.1;
 t = (launch:step:finish)';
 n = numel(t);
-gust = correlated(stream,n,2,step,2)*gustStd;
-bias = correlated(stream,n,3,step,3)*biasStd;
+count = numel(0:step:duration);
+gust = correlated(stream,tail,count,n,2,step,2)*gustStd;
+bias = correlated(stream,tail,count,n,3,step,3)*biasStd;
 % e'' = 0.6*(wind - e') - 1.4*e' - 2*(e + sensor bias).
 % The acceleration correction is held constant between updates.
 forcing = [0.6*(wind+[gust zeros(n,1)]) -2*bias];
@@ -95,10 +110,16 @@ end
 p = struct("Time",t,"Position",x,"Velocity",v,"Acceleration",a);
 end
 
-function y = correlated(stream,n,axes,step,tau)
+function y = correlated(stream,tail,count,n,axes,step,tau)
 % Stationary unit-variance Gaussian process with exponential correlation.
 rho = exp(-step/tau);
-z = randn(stream,n,axes);
+z = randn(stream,count,axes);
+if n > count
+    % Extend longer runs without shifting any later baseline draws.
+    z = [z; randn(tail,n-count,axes)];
+else
+    z = z(1:n,:);
+end
 z(2:end,:) = sqrt(1-rho^2)*z(2:end,:);
 y = filter(1,[1 -rho],z,[],1);
 end

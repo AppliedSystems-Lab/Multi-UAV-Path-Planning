@@ -320,3 +320,19 @@ if ~isempty(fleet.After)
     end
     timingFigure = showTimingTrials(timingTrials,limitedFleet,robustFleet);
 end
+
+%% Check the tracking corridor on a second, independently scanned map
+if ~isempty(fleet.After) && ~isempty(robustFleet.After)
+    tracking = trackingExperiment(fleetRoutes,sv,timingTrials,windTrials, ...
+        robustFleet,cruiseSpeed,acceleration,turnRate);
+    comparison = tracking.Trials;
+    fprintf("\nTracking margin %.1f m | unknown corridor cells %d to %d\n", ...
+        tracking.Margin,tracking.Coverage.CorridorUnknownBefore,tracking.Coverage.CorridorUnknownAfter);
+    fprintf("Map warnings | original %d | additional survey %d | revised routes %d of %d\n", ...
+        nnz(any(comparison.OriginalInvalid,2)),nnz(any(comparison.SurveyOnlyInvalid,2)), ...
+        nnz(any(comparison.RevisedInvalid,2)),height(comparison));
+    fprintf("Revised flights | departures [%g %g %g] s | worst %.3f m | %d below %g m\n", ...
+        tracking.Fleet.After.Delays,min(comparison.RevisedMin_m), ...
+        nnz(comparison.RevisedViolation),separationThreshold);
+    trackingFigure = showTrackingExperiment(fleetRoutes,tracking);
+end

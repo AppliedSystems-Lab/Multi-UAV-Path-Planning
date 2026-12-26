@@ -109,6 +109,22 @@ The map revealed a different problem. In 33 runs with both disturbances, a drone
 
 I checked vehicle separation continuously and sampled the map every 0.01 s. The [wind trial results](Results/Budapest_Wind_Trials.csv) include the first warning time and route leg for each drone. The trial numbers match the [original timing results](Results/Budapest_Timing_Trials.csv).
 
+## Can we give the drones room to drift?
+
+I added three north–south LiDAR passes. Two look at the west side of the map from different angles. The third revisits UAV 3’s route. I kept any cell marked occupied by either survey. The extra scans resolved 75 of the 575 unknown cells around the original routes and cleared UAV 3’s warning. UAV 2 still needed a different path.
+
+The largest tracking error in the original runs was 3.67 m, so I asked the planner to leave **4 m of known free space** around every leg on the map that already has a 3 m obstacle buffer. It moved UAV 2’s sixth waypoint 8 m east and raised the previous one by 3 m. It also raised UAV 1’s first turn by 4 m. UAV 3 kept its original route. All six delivery endpoints stayed fixed.
+
+![MATLAB plan view of the adjusted sixth leg of UAV 2 and comparison of map warnings across 100 matched flights](Results/figures/Budapest_Tracking_Trials.png)
+
+| Same 100 wind and tracking trials | Map warnings | Below 10 m | Closest pass | Median finish |
+|---|---:|---:|---:|---:|
+| Original survey and routes | 33 | 0 | 12.75 m | 78.85 s |
+| Extra scans, original routes | 32 | 0 | 12.75 m | 78.85 s |
+| Extra scans, revised routes | **0** | **0** | **12.75 m** | **78.14 s** |
+
+The scheduler chose the same departure times of 6, 0 and 3 seconds. I replayed the same gusts and measurement errors for the [matched comparison](Results/Budapest_Tracking_Trials.csv). Another 100 trials with fresh disturbances also finished without map warnings or passes below 10 m. These results cover the simulated conditions tested. Larger tracking errors could take a drone outside the checked corridor.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
@@ -123,6 +139,8 @@ This loads or builds the Budapest map, runs the earlier experiments, plays the t
 timingTrials(55,:)                              % inspect the closest constrained pass
 windTrials(55,:)                                % compare disturbances on that flight
 windTrials(any(windTrials.CombinedInvalid,2),:) % inspect map warnings
+tracking.Trials(84,:)                           % compare the former UAV 3 warning
+showCoordinatedFlights(tracking.Map, tracking.Fleet, 1) % revised nominal flights
 showCoordinatedFlights(map3D, robustFleet, 1)   % replay the uncertainty-aware schedule
 showCoordinatedFlights(map3D, limitedFleet, 1)  % replay with braking and turns
 showCoordinatedFlights(map3D, fleet, 1)         % constant speed at real time
@@ -142,7 +160,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 ## Reusing the LiDAR survey
 
-The first time you run `Autonomous_Planner` or `Multi_UAV_Planner`, MATLAB flies the survey and saves the inflated occupancy map in `cache/budapest/occupancy.mat`. Both scripts use that file, even after you restart MATLAB. You can change delivery points, RRT* seeds or departure times without flying the survey again.
+The first time you run `Autonomous_Planner` or `Multi_UAV_Planner`, MATLAB flies the survey and saves the inflated occupancy map in `cache/budapest/occupancy.mat`. Both scripts use that file, even after you restart MATLAB. The multi-UAV tracking experiment caches its additional scans separately in `cache/budapest/occupancy-cross.mat`. You can change delivery points, RRT* seeds or departure times without flying the surveys again.
 
 Each run still creates the Budapest scene for visualization and checks the terrain geometry and OpenStreetMap file. Changes to either, the MATLAB version, the survey code (including sensor settings), map resolution or inflation radius trigger a fresh survey. Keep survey settings in `budapestSurvey.m`. Even a comment edit in that file triggers a rebuild.
 

@@ -39,7 +39,11 @@ for i = 1:n
     if abs(f.Minimum-results.RobustMin_m(i)) > 1e-8
         error("UAV:Wind:Baseline","Trial %d does not match the supplied routes and motion limits.",results.Trial(i))
     end
-    w = evaluateWindTrial(f,results.Seed(i));
+    durations = [];
+    if ismember("ReferenceDurations_s",trials.Properties.VariableNames)
+        durations = trials.ReferenceDurations_s(i,:);
+    end
+    w = evaluateWindTrial(f,results.Seed(i),ReferenceDurations=durations);
     wind(i,:) = w.Wind_mps;
     minima(i,:) = [w.Wind.Minimum w.Tracking.Minimum w.Combined.Minimum];
     pair(i,:) = w.Combined.Pair;
