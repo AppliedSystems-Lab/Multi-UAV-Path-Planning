@@ -97,6 +97,10 @@ for i = 1:n
 end
 position(end,:) = route(end,:);
 times = [0; cumsum(duration)];
+% Preserve timing at each waypoint even when a cruise or turn is skipped.
+p.SpeedCap = speed;
+p.WaypointArrival = [0; times(5:4:end)];
+p.WaypointDeparture = times(2:4:end);
 keep = [diff(times)>0; true];
 p.Time = times(keep);
 p.Position = position(keep,:);

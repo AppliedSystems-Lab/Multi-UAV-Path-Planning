@@ -12,9 +12,56 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
 | Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay at constant speed | Two-UAV delay search still assumes instant turns | Compare with the constrained evaluator |
-| Three-UAV scheduling | Yes | Constant-speed and stop-and-turn search and playback | Nominal constrained minimum 13.87 m with UAV 1 waiting 2 s | 42 of 100 disturbed runs fell below 10 m | Test schedule margins on independent trials |
+| Three-UAV scheduling | Yes | Nominal and uncertainty-aware departures | 0 of 100 matched trials below 10 m with departures [6, 0, 3] s | Assumes exact route tracking and a fixed speed cap per flight | Measure sensitivity to tracking error |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 28 tests pass, including five motion and six fleet tests | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 33 tests pass, including five uncertainty tests | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Scheduling with bounded uncertainty
+
+The two schedules use the same validated routes, motion limits and 15 s
+total wait budget. Both are selected before generating trial errors.
+
+```matlab
+robustFleet = scheduleThreeUAVs(fleetRoutes,8,10,15, ...
+    Acceleration=2,TurnRate=60,DepartureError=1,SpeedError=1);
+```
+
+For each straight leg, `private/allowedDepartureOffsets.m` divides the
+path into pieces at most 0.1 m long. Each piece fits inside a sphere with
+radius half its length. The fastest early flight sets the earliest entry
+time and the slowest late flight sets the latest exit time. This ordering
+follows from the symmetric acceleration and braking profiles with fixed
+turn times. The windows include turns and indefinite endpoint holds.
+
+For every pair of pieces that could be closer than the threshold, the
+code excludes relative departure offsets that allow their windows to
+overlap. The whole-second search uses the remaining offsets for all three
+pairs. This conservative check can reject a feasible schedule. An empty
+`After` means no candidate passed within the budget. The values in
+`After.PairMinimum` are nominal distances, not uncertainty bounds.
+
+The selected departures [6, 0, 3] s gave a nominal minimum of 25.739 m
+and a last arrival at 78.482 s. In the 100 matched rows the closest pass
+was 13.607 m. All original CSV columns were reproduced within 1e-10.
+The new `Robust` columns give the aligned launch times and measured results.
+
+Two additional checks used the same schedule. The minimum over 64 extreme
+combinations was 10.28 m. A fresh set of 100 trials gave 15.07 m.
+Run these checks after `Multi_UAV_Planner`.
+
+```matlab
+stream = RandStream('mt19937ar','Seed',314159);
+corners = 2*(dec2bin(0:63,6)-'0')-1;
+draws = [corners; 2*rand(stream,100,6)-1];
+minimum = zeros(size(draws,1),1);
+for k = 1:size(draws,1)
+    d = robustFleet.After.Delays + draws(k,1:3);
+    f = evaluateConstrainedSchedule(fleetRoutes,d-min(d),8+draws(k,4:6),2,60);
+    minimum(k) = f.Minimum;
+end
+disp([min(minimum(1:64)),min(minimum(65:end))])
+assert(all(minimum >= separationThreshold))
+```
 
 ## Timing robustness and motion limits
 
@@ -31,7 +78,7 @@ schedule, both models recorded 57 violations, with 47 trials in common.
 Searching again at 8 m/s with motion limits gave [2, 0, 0] s. That fixed 15
 constrained cases and introduced no new violations in this sample. Of the
 42 remaining cases, the closest pair was 1 and 2 in 34 and 2 and 3 in eight.
-The scheduler chooses departures from nominal speeds alone.
+This comparison uses the nominal speed to choose departures.
 
 `evaluateConstrainedSchedule` accelerates and brakes at 2 m/s² in this
 experiment. Each leg starts and ends at rest. The peak speed is the smaller

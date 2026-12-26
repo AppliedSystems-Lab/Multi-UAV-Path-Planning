@@ -1,6 +1,6 @@
-function [trials,limitedFleet] = runTimingTrials(routes,delays,threshold,acceleration,turnRate,nominalSpeed)
+function [trials,limitedFleet,robustFleet] = runTimingTrials(routes,delays,threshold,acceleration,turnRate,nominalSpeed)
 %RUNTIMINGTRIALS Replay a fixed Budapest schedule with independent errors.
-% One speed per UAV per trial, uniform within 1 m/s of nominal. Both
+% One speed per UAV per trial, uniform within 1 m/s of nominal. All
 % constrained schedules use the same draws as the constant-speed baseline.
 arguments
     routes (1,3) cell
@@ -10,10 +10,18 @@ arguments
     turnRate (1,1) double {mustBeReal,mustBeFinite,mustBePositive} = 60
     nominalSpeed (1,1) double {mustBeReal,mustBeFinite,mustBeGreaterThan(nominalSpeed,1)} = 8
 end
+% Choose both schedules before drawing any trials. Only the uncertainty
+% bounds are known to the robust scheduler.
+jitter = 1;
+speedError = 1;
+limitedFleet = scheduleThreeUAVs(routes,nominalSpeed,threshold,15, ...
+    Acceleration=acceleration,TurnRate=turnRate);
+robustFleet = scheduleThreeUAVs(routes,nominalSpeed,threshold,15, ...
+    Acceleration=acceleration,TurnRate=turnRate,DepartureError=jitter,SpeedError=speedError);
 n = 100;
 stream = RandStream('mt19937ar','Seed',42);
-errors = 2*rand(stream,n,3)-1;
-speeds = nominalSpeed-1+2*rand(stream,n,3);
+errors = jitter*(2*rand(stream,n,3)-1);
+speeds = nominalSpeed-speedError+2*speedError*rand(stream,n,3);
 % Start the clock at the first actual launch. Clipping early launches to
 % zero would distort the relative timing when two UAVs start together.
 departures = alignDepartures(delays,errors);
@@ -24,13 +32,14 @@ linear = @(d,s) evaluateFlightSchedule(routes,d,s,threshold);
 limited = @(d,s) evaluateConstrainedSchedule(routes,d,s,acceleration,turnRate);
 trials = [trials, measure(linear,departures,speeds,threshold,"Linear"), ...
     measure(limited,departures,speeds,threshold,"Limited")];
-% Pick one new schedule at nominal speed, without access to the trial errors.
-limitedFleet = scheduleThreeUAVs(routes,nominalSpeed,threshold,15, ...
-    Acceleration=acceleration,TurnRate=turnRate);
 limitedFleet.Original = limited(delays,nominalSpeed);
 if ~isempty(limitedFleet.After)
     trials.RetimedDeparture_s = alignDepartures(limitedFleet.After.Delays,errors);
     trials = [trials, measure(limited,trials.RetimedDeparture_s,speeds,threshold,"Retimed")];
+end
+if ~isempty(robustFleet.After)
+    trials.RobustDeparture_s = alignDepartures(robustFleet.After.Delays,errors);
+    trials = [trials, measure(limited,trials.RobustDeparture_s,speeds,threshold,"Robust")];
 end
 end
 

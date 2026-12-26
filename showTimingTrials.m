@@ -1,17 +1,21 @@
-function fig = showTimingTrials(trials,limitedFleet)
+function fig = showTimingTrials(trials,limitedFleet,robustFleet)
 %SHOWTIMINGTRIALS Compare the same disturbances and inspect one speed profile.
 fig = figure(Name="Budapest | Timing robustness",Position=[60 80 1140 490]);
 theme(fig,"light");
 layout = tiledlayout(fig,1,2,Padding="compact",TileSpacing="compact");
 ax = nexttile(layout);
 hold(ax,"on");
-colors = [0.25 0.32 0.45; 0.80 0.31 0.06; 0.00 0.45 0.44];
+colors = [0.35 0.40 0.49; 0.80 0.31 0.06; 0.38 0.22 0.70; 0.00 0.45 0.44];
 models = ["Linear","Limited","Retimed"];
-labels = ["Constant speed","Stop and turn","Stop and turn, rescheduled"];
+labels = ["Constant speed","Stop and turn","Nominal schedule","Uncertainty-aware"];
 flight = limitedFleet.After;
 if isempty(flight)
     flight = limitedFleet.Original;
     models = models(1:2);
+end
+if nargin >= 3 && ~isempty(robustFleet.After)
+    models(end+1) = "Robust";
+    flight = robustFleet.After;
 end
 for k = 1:numel(models)
     distances = sort(trials.(models(k)+"Min_m"));
@@ -26,12 +30,12 @@ xlabel(ax,"Minimum separation (m)");
 ylabel(ax,"Trials at or below this distance");
 xlim(ax,[0 Inf]);
 grid(ax,"on");
-legend(ax,Location="southeast");
+legend(ax,Location="southoutside",NumColumns=2);
 
 ax = nexttile(layout);
 p = flight.Profiles(1);
 speed = vecnorm(p.Velocity,2,2);
-plot(ax,p.Time,speed,Color=colors(3,:),LineWidth=2);
+plot(ax,p.Time,speed,Color=colors(numel(models),:),LineWidth=2);
 hold(ax,"on");
 turns = find(speed(1:end-1)==0 & speed(2:end)==0 & p.Time(1:end-1)>0);
 for k = turns'

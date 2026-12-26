@@ -75,6 +75,9 @@ verifyEqual(tc,diff(t.Departure_s,1,2),diff(t.Error_s+[1 0 0],1,2),"AbsTol",1e-1
 verifyFalse(tc,any(t.LinearViolation));
 verifyFalse(tc,any(t.LimitedViolation));
 verifyFalse(tc,any(t.RetimedViolation));
+verifyFalse(tc,any(t.RobustViolation));
+verifyEqual(tc,t.RobustDeparture_s,t.RetimedDeparture_s);
+verifyEqual(tc,t.RobustMin_m,t.RetimedMin_m);
 verifyEqual(tc,diff(t.RetimedDeparture_s,1,2),diff(t.Error_s,1,2),"AbsTol",1e-12);
 limited = evaluateConstrainedSchedule(routes,t.Departure_s(1,:),t.Speed_mps(1,:),2,60);
 verifyEqual(tc,t.LimitedMin_m(1),limited.Minimum);

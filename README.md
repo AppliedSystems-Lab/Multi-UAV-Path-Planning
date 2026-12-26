@@ -71,15 +71,24 @@ Then I replayed those same errors with a limit of 2 m/s² for acceleration and b
 
 Even with perfect timing, the one-second wait now put UAVs 1 and 2 just 8.22 m apart. Running the scheduler again at 8 m/s gave UAV 1 a **two-second wait**. That brought the nominal minimum back to 13.87 m. The last delivery took 78.48 s, up from 45.67 s with instant turns.
 
-| Model and planned wait for UAV 1 | Trials below 10 m | Median closest pass | Worst pass |
+## Can we plan for those errors before takeoff?
+
+Trial 55 showed why adding time to UAV 1’s departure could only do so much. The other two drones came within 1.86 m of each other. I changed the scheduler to check when each drone could reach each part of its route, allowing for the full range of launch errors and speed caps. It picks one schedule before MATLAB draws the 100 trials.
+
+The new plan sends **UAV 2 first, UAV 3 at 3 s and UAV 1 at 6 s**. Replaying trial 55 with exactly the same errors gave UAVs 2 and 3 a 13.61 m gap. That was the closest pass in all 100 reruns.
+
+| Model and departures for UAVs 1, 2, 3 (s) | Trials below 10 m | Median closest pass | Worst pass |
 |---|---:|---:|---:|
-| Constant speed, 1 s | 57/100 | 8.89 m | 0.43 m |
-| Stop and turn, 1 s | 57/100 | 7.79 m | 1.86 m |
-| Stop and turn, 2 s | 42/100 | 11.23 m | 1.86 m |
+| Constant speed [1, 0, 0] | 57/100 | 8.89 m | 0.43 m |
+| Stop and turn [1, 0, 0] | 57/100 | 7.79 m | 1.86 m |
+| Nominal schedule [2, 0, 0] | 42/100 | 11.23 m | 1.86 m |
+| Uncertainty-aware [6, 0, 3] | **0/100** | **25.31 m** | **13.61 m** |
 
 ![MATLAB comparison of closest passes across 100 matched trials and UAV 1 accelerating, braking and turning on the Budapest route](Results/figures/Budapest_Timing_Trials.png)
 
-The extra second fixed 15 of the constrained runs. It couldn’t change the closest pass in trial 55 because that involved the other two drones. With 42 runs still below the threshold, the revised schedule remains sensitive to timing errors. The [trial data](Results/Budapest_Timing_Trials.csv) includes each drone’s speed, launch error and actual departure, plus the closest pair and fleet finish time for each case.
+The fleet spends seven extra seconds waiting in total. UAV 2 still has the longest flight and leaves first, so the nominal finish stays at 78.48 s. Across the [100 matched trials](Results/Budapest_Timing_Trials.csv), the median time from first launch to final delivery increased from 78.68 s to 78.85 s.
+
+I also checked all 64 ways to combine the extreme launch errors and speed caps. The closest pass there was **10.28 m**, just 28 cm above the threshold. These results depend on the simulated drones following their routes exactly and staying within the assumed timing and speed ranges.
 
 ## Run it in MATLAB
 
@@ -93,6 +102,7 @@ This loads or builds the Budapest map, runs the earlier experiments, plays the t
 
 ```matlab
 timingTrials(55,:)                              % inspect the closest constrained pass
+showCoordinatedFlights(map3D, robustFleet, 1)   % replay the uncertainty-aware schedule
 showCoordinatedFlights(map3D, limitedFleet, 1)  % replay with braking and turns
 showCoordinatedFlights(map3D, fleet, 1)         % constant speed at real time
 trialFleet = scheduleThreeUAVs(fleetRoutes, cruiseSpeed, 15);
