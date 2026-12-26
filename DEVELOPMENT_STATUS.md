@@ -11,10 +11,49 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | LiDAR mapping | Yes | Yes | Both planners share an inflated map across sessions | Accuracy and self-return analysis | Compare scanned surfaces with the original meshes |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
-| Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay to meet the 10 m threshold | Acceleration and turn constraints | Check feasible turn profiles against the map and separation threshold |
-| Three-UAV scheduling | Working in simulation | Joint departure search and synchronized playback | Seeds 1, 8 and 24 met 10 m separation with one second of total waiting | Fixed speed and instantaneous turns | Test with constrained turn profiles |
+| Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay at constant speed | Two-UAV delay search still assumes instant turns | Compare with the constrained evaluator |
+| Three-UAV scheduling | Yes | Constant-speed and stop-and-turn search and playback | Nominal constrained minimum 13.87 m with UAV 1 waiting 2 s | 42 of 100 disturbed runs fell below 10 m | Test schedule margins on independent trials |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | Five cache, four route, eight crossing and four fleet tests pass | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 28 tests pass, including five motion and six fleet tests | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Timing robustness and motion limits
+
+`runTimingTrials` uses a local MT19937 stream with seed 42. Each row has
+three independent uniform departure errors in [−1, 1] s and three independent
+uniform speeds in [7, 9] m/s. Each speed applies throughout that flight as
+either a constant speed or a cap. Subtracting the earliest actual launch
+keeps relative starts intact. Finish times use this same origin. A violation
+means at least one pair was strictly below 10 m during the trial.
+
+The 100 baseline rows were saved before implementing the motion limits.
+The integrated planner reproduced them exactly. With the original [1, 0, 0] s
+schedule, both models recorded 57 violations, with 47 trials in common.
+Searching again at 8 m/s with motion limits gave [2, 0, 0] s. That fixed 15
+constrained cases and introduced no new violations in this sample. Of the
+42 remaining cases, the closest pair was 1 and 2 in 34 and 2 and 3 in eight.
+The scheduler chooses departures from nominal speeds alone.
+
+`evaluateConstrainedSchedule` accelerates and brakes at 2 m/s² in this
+experiment. Each leg starts and ends at rest. The peak speed is the smaller
+of the cap and the square root of acceleration times leg length. At a corner
+the vehicle waits for the angle between successive 3D legs divided by 60°/s.
+The vehicle stays on the validated polyline throughout. This approximates a
+multirotor turn in place and leaves attitude and tracking dynamics unmodeled.
+
+For each pair the code checks every phase boundary and all interior stationary
+points of squared separation, including endpoint holds. Relative position is
+quadratic in time on each interval, so its squared norm has a cubic derivative.
+An independent 1 ms replay agreed on all 300 threshold decisions. Including
+the exact instantaneous turns in the constant-speed replay put all minimum
+distances within 0.000006 m of the continuous results.
+
+Regenerate the checked-in data and plot from the repository root.
+
+```matlab
+Multi_UAV_Planner
+writetable(timingTrials,"Results/Budapest_Timing_Trials.csv")
+exportgraphics(timingFigure,"Results/figures/Budapest_Timing_Trials.png",Resolution=130)
+```
 
 ## Three-UAV experiment
 
@@ -128,4 +167,4 @@ free RRT* path is dynamically flyable by a physical UAV.
 Before changing the validation code, review the distinction between state
 validity and motion validity in `validatePlannedPath.m`. Before using the current
 paths for vehicle-control work, independently review the 3 m inflation radius,
-8 m/s cruise speed, and missing acceleration and turn-rate constraints.
+8 m/s cruise speed, 2 m/s² acceleration and 60°/s turn-rate assumptions.

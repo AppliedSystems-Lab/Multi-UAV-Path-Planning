@@ -51,3 +51,31 @@ fleet = scheduleThreeUAVs(routes,8,10,0);
 verifyEqual(tc,fleet.After,fleet.Before);
 verifyEqual(tc,fleet.After.PairMinimum,[10; 20; 10]);
 end
+
+function testIndividualSpeeds(tc)
+routes = {[-2 0 0; 2 0 0],[0 -1 0; 0 1 0]};
+flight = evaluateFlightSchedule(routes,[0 0],[2 1],1);
+verifyEqual(tc,flight.ArrivalTimes,[2 2]);
+verifyEqual(tc,flight.Minimum,0,"AbsTol",1e-12);
+verifyEqual(tc,flight.ClosestTime,1,"AbsTol",1e-12);
+verifyError(tc,@() evaluateFlightSchedule(routes,[0 0],[1 2 3],1),"UAV:Schedule:Speed");
+end
+
+function testRepeatableDisturbances(tc)
+routes = {[0 0 0; 5 0 0],[0 0 10; 5 0 10],[0 0 20; 5 0 20]};
+before = rng;
+t = runTimingTrials(routes,[1 0 0],10);
+verifyEqual(tc,rng,before);
+verifyEqual(tc,t,runTimingTrials(routes,[1 0 0],10));
+verifySize(tc,t.Error_s,[100 3]);
+verifyLessThanOrEqual(tc,abs(t.Error_s),1);
+verifyLessThanOrEqual(tc,abs(t.Speed_mps-8),1);
+verifyEqual(tc,min(t.Departure_s,[],2),zeros(100,1));
+verifyEqual(tc,diff(t.Departure_s,1,2),diff(t.Error_s+[1 0 0],1,2),"AbsTol",1e-12);
+verifyFalse(tc,any(t.LinearViolation));
+verifyFalse(tc,any(t.LimitedViolation));
+verifyFalse(tc,any(t.RetimedViolation));
+verifyEqual(tc,diff(t.RetimedDeparture_s,1,2),diff(t.Error_s,1,2),"AbsTol",1e-12);
+limited = evaluateConstrainedSchedule(routes,t.Departure_s(1,:),t.Speed_mps(1,:),2,60);
+verifyEqual(tc,t.LimitedMin_m(1),limited.Minimum);
+end

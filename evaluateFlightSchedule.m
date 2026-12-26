@@ -1,15 +1,21 @@
 function flight = evaluateFlightSchedule(routes,delays,speed,threshold)
 %EVALUATEFLIGHTSCHEDULE Check linear ENU legs and endpoint holds on one clock.
 % Each row of Pairs identifies the vehicles for the corresponding metrics.
+% Speed may be shared or set independently for each UAV.
 arguments
     routes (1,:) cell
     delays (1,:) double {mustBeReal,mustBeFinite,mustBeNonnegative}
-    speed (1,1) double {mustBeReal,mustBeFinite,mustBePositive}
+    speed (1,:) double {mustBeReal,mustBeFinite,mustBePositive}
     threshold (1,1) double {mustBeReal,mustBeFinite,mustBePositive}
 end
 count = numel(routes);
 if count < 2 || numel(delays) ~= count
     error("UAV:Schedule:Inputs","Provide at least two routes and one delay per vehicle.")
+end
+if isscalar(speed)
+    speed = repmat(speed,1,count);
+elseif numel(speed) ~= count
+    error("UAV:Schedule:Speed","Provide one speed or one per vehicle.")
 end
 times = cell(1,count);
 for k = 1:count
@@ -18,7 +24,7 @@ for k = 1:count
     if isempty(lengths) || any(lengths == 0)
         error("UAV:Crossing:ZeroLength","Each route needs distinct consecutive waypoints.")
     end
-    times{k} = delays(k) + [0; cumsum(lengths/speed)];
+    times{k} = delays(k) + [0; cumsum(lengths/speed(k))];
 end
 % Between consecutive events every pair has constant relative velocity.
 knots = unique([0; vertcat(times{:})]);

@@ -63,6 +63,24 @@ I kept all three routes fixed and let the scheduler choose which drone should wa
 
 The chart follows whichever pair is closest at each instant. The map shows the chosen schedule at 17.23 s, when UAVs 2 and 3 are closest. The 10 m threshold is a simulation setting. The drones hold their positions before departure and after arrival.
 
+## How much timing error can that schedule take?
+
+I ran the same three routes 100 times. Each drone left up to a second early or late and drew its own speed between 7 and 9 m/s. With UAV 1 scheduled to wait one second, **57 runs fell below 10 m**. In trial 30, UAVs 2 and 3 passed just 0.43 m apart.
+
+Then I replayed those same errors with a limit of 2 m/s² for acceleration and braking. At each waypoint the drone stops, turns toward the next leg at 60°/s, then accelerates again. This keeps it on the segments checked against the map. I chose these limits for the simulation.
+
+Even with perfect timing, the one-second wait now put UAVs 1 and 2 just 8.22 m apart. Running the scheduler again at 8 m/s gave UAV 1 a **two-second wait**. That brought the nominal minimum back to 13.87 m. The last delivery took 78.48 s, up from 45.67 s with instant turns.
+
+| Model and planned wait for UAV 1 | Trials below 10 m | Median closest pass | Worst pass |
+|---|---:|---:|---:|
+| Constant speed, 1 s | 57/100 | 8.89 m | 0.43 m |
+| Stop and turn, 1 s | 57/100 | 7.79 m | 1.86 m |
+| Stop and turn, 2 s | 42/100 | 11.23 m | 1.86 m |
+
+![MATLAB comparison of closest passes across 100 matched trials and UAV 1 accelerating, braking and turning on the Budapest route](Results/figures/Budapest_Timing_Trials.png)
+
+The extra second fixed 15 of the constrained runs. It couldn’t change the closest pass in trial 55 because that involved the other two drones. With 42 runs still below the threshold, the revised schedule remains sensitive to timing errors. The [trial data](Results/Budapest_Timing_Trials.csv) includes each drone’s speed, launch error and actual departure, plus the closest pair and fleet finish time for each case.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
@@ -71,10 +89,12 @@ I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Nav
 Multi_UAV_Planner
 ```
 
-This loads or builds the Budapest map, runs the earlier two-drone experiments and finishes with the three-drone replay at four times simulation speed. The console prints the minimum distance, closest approach time and time below the threshold for each pair. You can replay the flights or try a different threshold without repeating the survey.
+This loads or builds the Budapest map, runs the earlier experiments, plays the three-drone schedule at four times simulation speed and plots the 100 trials. You can inspect a trial, replay the nominal flights or try a different threshold without repeating the survey.
 
 ```matlab
-showCoordinatedFlights(map3D, fleet, 1)         % three drones at real time
+timingTrials(55,:)                              % inspect the closest constrained pass
+showCoordinatedFlights(map3D, limitedFleet, 1)  % replay with braking and turns
+showCoordinatedFlights(map3D, fleet, 1)         % constant speed at real time
 trialFleet = scheduleThreeUAVs(fleetRoutes, cruiseSpeed, 15);
 showCoordinatedFlights(map3D, trialFleet, 0)    % inspect closest approach
 showCoordinatedFlights(map3D, coordination, 1)  % original two-drone replay
@@ -102,7 +122,7 @@ budapestSurvey(ForceRebuild=true);    % refresh the shared map for the next run
 
 The timing covers scene preparation and map loading or generation. Planning and playback take additional time. The cache is local and Git ignores it. A damaged or missing file can be rebuilt from the original inputs.
 
-Run the cache, route and crossing tests from the project root.
+Run the map, route, separation, scheduling and motion tests from the project root.
 
 ```matlab
 results = runtests("tests");
@@ -113,6 +133,6 @@ assertSuccess(results);
 
 The planners use **East, North, Up** coordinates in metres. The fixed single-drone mission uses **North, East, Down**. To plot one of its waypoints in the scene, convert it with `enu = [ned(2), ned(1), -ned(3)]`.
 
-The RRT* experiments check route geometry against a simulated map. Testing acceleration, turning limits and closed-loop tracking is still ahead. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
+The RRT* experiments check route geometry against a simulated map. The stop-and-turn model treats the drone as a point and reserves time to change its 3D travel direction while stationary. It assumes perfect tracking along each leg. Attitude dynamics, wind and closed-loop tracking remain open. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
 
 The [development notes](DEVELOPMENT_STATUS.md) include the timing comparison and the checks I used to verify that loading the map gives the same results.

@@ -277,3 +277,24 @@ for stage = ["Before","PairOnly","After"]
         VariableNames=["Pair","Minimum_m","ClosestTime_s","BelowThreshold_s"]));
 end
 fleetFigure = showCoordinatedFlights(map3D,fleet);
+
+%% Replay identical timing errors before and after adding motion limits
+if ~isempty(fleet.After)
+    acceleration = 2; % m/s^2 for both acceleration and braking
+    turnRate = 60;    % degrees/s while stopped at each waypoint
+    [timingTrials,limitedFleet] = runTimingTrials(fleetRoutes,fleet.After.Delays, ...
+        separationThreshold,acceleration,turnRate,cruiseSpeed);
+    fprintf("\nFixed departures | %d trials below %g m out of %d at constant speed, %d with motion limits.\n", ...
+        nnz(timingTrials.LinearViolation),separationThreshold,height(timingTrials), ...
+        nnz(timingTrials.LimitedViolation));
+    fprintf("With motion limits the original nominal minimum is %.3f m.\n",limitedFleet.Original.Minimum);
+    if isempty(limitedFleet.After)
+        fprintf("No constrained schedule met the threshold within %g s total wait.\n",limitedFleet.MaxTotalDelay);
+    else
+        selected = limitedFleet.After;
+        fprintf("Rescheduled [%g %g %g] s | nominal minimum %.3f m | finish %.2f s | %d/%d trials below %g m\n", ...
+            selected.Delays,selected.Minimum,max(selected.ArrivalTimes), ...
+            nnz(timingTrials.RetimedViolation),height(timingTrials),separationThreshold);
+    end
+    timingFigure = showTimingTrials(timingTrials,limitedFleet);
+end
