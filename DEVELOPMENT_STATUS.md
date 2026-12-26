@@ -12,9 +12,54 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
 | Two-UAV planning | Partial | Multi-leg RRT* scheduling and synchronized playback | Seeds 1 and 8 needed a 3 s delay at constant speed | Two-UAV delay search still assumes instant turns | Compare with the constrained evaluator |
-| Three-UAV scheduling | Yes | Nominal and uncertainty-aware departures | 0 of 100 matched trials below 10 m with departures [6, 0, 3] s | Assumes exact route tracking and a fixed speed cap per flight | Measure sensitivity to tracking error |
+| Three-UAV scheduling | Yes | Nominal and uncertainty-aware departures | 0 of 100 matched trials below 10 m with departures [6, 0, 3] s | Scheduling assumes exact tracking and a fixed speed cap per flight | Include tracking margins in route validation |
+| Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 of 100 combined runs entered unknown space | Synthetic wind and no actuator limits | Inspect survey coverage near UAV 2 leg 6 and UAV 3 leg 2 |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 33 tests pass, including five uncertainty tests | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 38 tests pass, including five tracking tests | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Wind and tracking experiment
+
+`runWindTrials` reuses each row's actual departures and speed caps. It checks
+the reference minimum against the timing trial before adding disturbances.
+The schedule stays fixed. Seed 10000 plus the trial number selects a local
+MT19937 stream, so rerunning an individual trial gives the same inputs.
+
+Each flight shares a horizontal wind with uniform direction and uniform
+speed from 0 to 5 m/s. Each drone has independent horizontal gusts with
+1 m/s standard deviation per axis and a 2 s correlation time. A 3D position
+measurement bias has 0.5 m standard deviation per axis and a 3 s correlation
+time. Both processes are Gaussian with exponential autocorrelation.
+These are synthetic test settings.
+
+For position error `e = actual - reference`, velocity error `v`, local
+wind velocity `w` and measurement bias `b`, the offset acceleration is
+`0.6*(w - v) - 1.4*v - 2*(e + b)` in SI units. The controller holds this
+acceleration for 0.1 s at a time from launch through the last scheduled
+arrival, including turns and destination hover. Linearity allows the two
+responses to be added with the same wind and bias samples. The 2 m/s²
+limit belongs to the reference trajectory. This controller has no saturation.
+
+The continuous separation check splits time at every control update and
+reference phase boundary. A separate 1 ms replay agreed on all 300 threshold
+decisions and gave minima within 0.000002 m. Position error statistics and
+map checks use a 0.01 s grid plus the final instant. RMS pools all samples
+after each launch. The median combined RMS was 1.10 m.
+
+The map validator rejected 0 reference, 36 wind-only, 18 tracking-only and
+33 combined trials. A 1 ms replay gave the same counts. Wind and bias can
+push in opposite directions. Compared with wind alone, the combined run
+cleared ten warnings and added seven. The warnings were in unknown cells.
+No sampled positions were classified as occupied. Sampling can miss short
+excursions. The first invalid leg refers to the reference leg at that time.
+Missing warning times and legs are recorded as NaN.
+
+Regenerate both wind artifacts from the project root.
+
+```matlab
+Multi_UAV_Planner
+writetable(windTrials,"Results/Budapest_Wind_Trials.csv")
+exportgraphics(windFigure,"Results/figures/Budapest_Wind_Trials.png",Resolution=130)
+```
 
 ## Scheduling with bounded uncertainty
 

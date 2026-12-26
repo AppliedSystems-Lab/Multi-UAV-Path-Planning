@@ -50,14 +50,6 @@ for j = 1:size(pairs,1)
 end
 end
 
-function [x,v,a] = statesAt(p,t)
-idx = discretize(t,[p.Time; Inf]);
-dt = t-p.Time(idx);
-a = p.Acceleration(idx,:);
-v = p.Velocity(idx,:)+dt.*a;
-x = p.Position(idx,:)+dt.*(p.Velocity(idx,:)+0.5*dt.*a);
-end
-
 function p = buildProfile(route,delay,speed,accel,turnRate)
 validateattributes(route,{'double'},{'real','finite','2d','ncols',3});
 legs = diff(route,1,1);
@@ -106,38 +98,4 @@ p.Time = times(keep);
 p.Position = position(keep,:);
 p.Velocity = velocity(keep,:);
 p.Acceleration = acceleration(keep,:);
-end
-
-function [minimum,time] = closestApproach(knots,x,v,a)
-% Include all phase boundaries. For fractional time u in (0,1), find
-% stationary points of ||r + b*u + c*u^2||^2 from its cubic derivative.
-[minimum,idx] = min(vecnorm(x,2,2));
-time = knots(idx);
-dt = diff(knots);
-r = x(1:end-1,:);
-b = v(1:end-1,:).*dt;
-c = 0.5*a(1:end-1,:).*dt.^2;
-coeff = [2*sum(c.^2,2), 3*sum(b.*c,2), ...
-    sum(b.^2+2*r.*c,2), sum(r.*b,2)];
-for i = 1:numel(dt)
-    if coeff(i,1) == 0
-        if coeff(i,3) == 0
-            continue
-        end
-        u = -coeff(i,4)/coeff(i,3);
-    else
-        u = roots(coeff(i,:));
-        u = real(u(abs(imag(u)) < 1e-9));
-    end
-    u = u(u>0 & u<1);
-    if isempty(u)
-        continue
-    end
-    [distance,j] = min(vecnorm(r(i,:)+u.*(b(i,:)+u.*c(i,:)),2,2));
-    t = knots(i)+u(j)*dt(i);
-    if distance < minimum || (distance == minimum && t < time)
-        minimum = distance;
-        time = t;
-    end
-end
 end

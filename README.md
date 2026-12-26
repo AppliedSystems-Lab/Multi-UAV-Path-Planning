@@ -90,6 +90,25 @@ The fleet spends seven extra seconds waiting in total. UAV 2 still has the longe
 
 I also checked all 64 ways to combine the extreme launch errors and speed caps. The closest pass there was **10.28 m**, just 28 cm above the threshold. These results depend on the simulated drones following their routes exactly and staying within the assumed timing and speed ranges.
 
+## What happens when the drones drift off course?
+
+I kept the same routes, departures and speed caps for all 100 trials. I added a common horizontal wind of 0 to 5 m/s, local gusts and a slowly changing position measurement error for each drone. A feedback controller corrects the drift ten times a second. I chose these settings to test the simulation.
+
+| Same 100 trials | Passes below 10 m | Closest pass | Median closest pass | Trials with a map warning |
+|---|---:|---:|---:|---:|
+| Original schedule with perfect tracking | 0 | 13.61 m | 25.31 m | 0 |
+| Wind only | 0 | 13.49 m | 25.42 m | 36 |
+| Tracking error only | 0 | 12.87 m | 25.06 m | 18 |
+| Wind and tracking error | 0 | 12.75 m | 25.06 m | 33 |
+
+![MATLAB comparison of closest passes on 100 matched trials and map warnings for each disturbance](Results/figures/Budapest_Wind_Trials.png)
+
+Trial 55 was still the closest pass. Wind and tracking error brought UAVs 2 and 3 within **12.75 m** of each other. The largest position error I measured across the 100 runs was **3.67 m**.
+
+The map revealed a different problem. In 33 runs with both disturbances, a drone entered space the LiDAR map classifies as unknown. UAV 2 first left known free space on its sixth leg in 32 runs. The other warning came from UAV 3 on its second leg. None of the sampled positions fell in cells classified as occupied. The planner rejects unknown space, so those two legs need a closer look.
+
+I checked vehicle separation continuously and sampled the map every 0.01 s. The [wind trial results](Results/Budapest_Wind_Trials.csv) include the first warning time and route leg for each drone. The trial numbers match the [original timing results](Results/Budapest_Timing_Trials.csv).
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
@@ -102,6 +121,8 @@ This loads or builds the Budapest map, runs the earlier experiments, plays the t
 
 ```matlab
 timingTrials(55,:)                              % inspect the closest constrained pass
+windTrials(55,:)                                % compare disturbances on that flight
+windTrials(any(windTrials.CombinedInvalid,2),:) % inspect map warnings
 showCoordinatedFlights(map3D, robustFleet, 1)   % replay the uncertainty-aware schedule
 showCoordinatedFlights(map3D, limitedFleet, 1)  % replay with braking and turns
 showCoordinatedFlights(map3D, fleet, 1)         % constant speed at real time
@@ -143,6 +164,6 @@ assertSuccess(results);
 
 The planners use **East, North, Up** coordinates in metres. The fixed single-drone mission uses **North, East, Down**. To plot one of its waypoints in the scene, convert it with `enu = [ned(2), ned(1), -ned(3)]`.
 
-The RRT* experiments check route geometry against a simulated map. The stop-and-turn model treats the drone as a point and reserves time to change its 3D travel direction while stationary. It assumes perfect tracking along each leg. Attitude dynamics, wind and closed-loop tracking remain open. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
+The RRT* experiments check route geometry against a simulated map. The stop-and-turn model treats the drone as a point and reserves time to change its 3D travel direction while stationary. The wind experiment adds a tracking offset to that reference. It assumes the same scheduled arrival times and omits attitude dynamics and actuator limits. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
 
 The [development notes](DEVELOPMENT_STATUS.md) include the timing comparison and the checks I used to verify that loading the map gives the same results.
