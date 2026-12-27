@@ -173,13 +173,28 @@ The [primary run](Results/Budapest_Uncertain_Trials.csv) uses seed base 20000. T
 ```matlab
 [t,log] = replayObstacleTrial(43,SeedBase=30000);
 disp(log.Decisions)   % measurement and receipt times for each decision
+disp(log.Monitor(log.Monitor.Alert,:))  % new warnings after the last decision
 disp(t(:,["LastDecision_s","NextChange_s","Departure_s","Closest_s","UpdatedMin_m"]))
 [primary,logs] = replayObstacleTrial([5 43]);
-verifyObstacleReplay         % check all three cases
+verifyObstacleReplay         % check the three failures and a clear flight
 verifyObstacleReplay(true)   % compare both sets of 100 against the saved runs
 ```
 
 The replay uses the [saved waypoints](Results/Budapest_Tracking_Routes.csv) and [flight inputs](Results/Budapest_Tracking_Trials.csv) with the two Budapest surveys. It reruns the decisions, wind and clearance checks. For an unresolved encounter, departure and clearance describe a diagnostic replay. They never qualify as a successful delivery.
+
+### How soon could we see the risk?
+
+I added a monitor that listens for new reports between the final decision and arrival. It records a warning when the forecast falls below 14 m, which includes the 4 m tracking allowance. The monitor leaves the original flight untouched.
+
+| Replay | First warning | Forecast at warning | Actual closest approach |
+|---|---:|---:|---:|
+| Validation 43, missed clearance | 73.02 s | 13.8 m | 9.63 m at 78.34 s |
+| Primary 5, late report on the fallback route | 63.35 s | 6.84 m | 7.85 m at 69.77 s |
+| Primary 1, clear detour | None | — | 23.82 m at 73.01 s |
+
+In validation trial 43, the warning came **5.32 seconds before closest approach**. That gives us a window to test braking or a detour. The next step is to check whether either maneuver can maintain clearance.
+
+Across both sets the monitor warned before closest approach in all 28 replays that dropped below 10 m. Of those, 27 followed diagnostic fallback routes. It also warned on 14 of the 168 successful flights. Acting on every warning could delay deliveries that would already have cleared the obstacle.
 
 ## Run it in MATLAB
 

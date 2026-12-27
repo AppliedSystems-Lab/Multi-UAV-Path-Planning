@@ -16,9 +16,9 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 original warnings, 32 with extra scans, zero after route adjustment | Synthetic wind and no actuator limits | Test offset controller saturation |
 | Tracking-aware obstacle avoidance | Yes | Static route adjustment and conservative map fusion | All revised legs cleared the 4 m margin | Fixed endpoints and bounded waypoint search | Try additional delivery locations |
 | Moving obstacle | Yes | Event-triggered holds and detours | 100 matched straight crossings, 63 holds and 37 detours | Single crossing location | Vary the encounter geometry |
-| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | Late alerts and turns after departure | Reassess the crossing in flight |
+| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | Warnings cannot change a committed route | Test braking and diversion from the current state |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 56 tests pass, including seven for uncertain obstacle reports | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 62 tests pass, including nine for obstacle reports and four for in-flight monitoring | Automated full mission checks | Add a repeatable delivery mission input |
 
 ## Delayed detection and changing obstacle motion
 
@@ -32,8 +32,8 @@ turns. The tracking CSV supplies each flight's perturbed launch times,
 speeds, wind seed and reference durations. The replay recomputes
 separation from obstacle entry through fleet completion.
 
-Run `verifyObstacleReplay` for the late and exhausted cases (primary
-5 and 43) and the validation miss (43). Run `verifyObstacleReplay(true)`
+Run `verifyObstacleReplay` for the clear, late and exhausted cases (primary
+1, 5 and 43) and the validation miss (43). Run `verifyObstacleReplay(true)`
 for both complete sets. The decision log indexes into the full sensor
 table so the delivered window can be checked at each decision. A late
 case has an empty decision log and a recorded deadline.
@@ -47,6 +47,33 @@ uav = repelem((1:3)',cellfun(@(x) size(x,1),p));
 points = array2table([uav vertcat(p{:})],VariableNames=["Vehicle","East_m","North_m","Up_m"]);
 writetable(points,"Results/Budapest_Tracking_Routes.csv")
 ```
+
+### In-flight observations
+
+The replay calls `monitorFinalLeg` after scoring the original flight.
+Use `Monitor=false` to skip this step. The monitor receives the nominal
+trajectory, report stream, decision time and clearance settings. It
+has no access to the realized obstacle path or future tracking errors.
+At each receipt after the last decision and through UAV 1's arrival,
+it projects up to four observations to the receipt time and checks the
+remaining trajectory, including both legs of a detour.
+
+The monitor warns below 14 m and distinguishes a predicted breach below
+10 m from entry into the tracking margin. `Lead_s` measures time to the
+predicted minimum. `BrakeSlack_s` subtracts the time to brake at 2 m/s²
+from the current reference speed. A positive value alone cannot establish
+that a stop clears the obstacle. A test with a report arriving at closest
+approach gives zero lead and negative braking slack.
+
+| Observations in the frozen runs | Primary | Validation |
+|---|---:|---:|
+| Warning before actual minimum on a sub-10 m replay | 15/15 | 13/13 |
+| Warning on a passing flight | 6/82 | 8/86 |
+
+These are counts of flights. Only validation trial 43 had a sub-10 m
+minimum on an accepted plan. The other 27 close encounters use diagnostic
+fallback routes. The counts measure warning timing relative to closest
+approach, which may be later than the initial 10 m crossing.
 
 ### Full experiment
 

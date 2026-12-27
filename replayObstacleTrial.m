@@ -5,6 +5,7 @@ function [summary,logs] = replayObstacleTrial(trials,options)
 arguments
     trials (1,:) double {mustBeNonempty,mustBePositive,mustBeInteger,mustBeFinite}
     options.SeedBase (1,1) double {mustBeNonnegative,mustBeInteger,mustBeFinite} = 20000
+    options.Monitor (1,1) logical = true
 end
 % Freeze the validated routes and flight inputs, never the scored outcomes.
 root = fullfile(fileparts(mfilename("fullpath")),"Results");
@@ -36,6 +37,8 @@ summary = study.Trials;
 summary.Departure_s = nan(height(summary),1);
 summary.NextChange_s = nan(height(summary),1);
 summary.Closest_s = nan(height(summary),1);
+summary.FirstAlert_s = nan(height(summary),1);
+summary.PredictedLead_s = nan(height(summary),1);
 for i = 1:numel(logs)
     reports = logs(i).Reports;
     decisions = logs(i).Decisions;
@@ -53,6 +56,18 @@ for i = 1:numel(logs)
         summary.NextChange_s(i) = changes(next);
     end
     summary.Closest_s(i) = logs(i).Closest.Time;
+    % The monitor has no access to the realized track or scoring errors.
+    % For unresolved cases it observes the diagnostic fallback only.
+    if options.Monitor
+        events = monitorFinalLeg(logs(i).Flight,1,reports,summary.LastDecision_s(i), ...
+            tracking.Fleet.Threshold,tracking.Margin);
+        logs(i).Monitor = events;
+        first = find(events.Alert,1);
+        if ~isempty(first)
+            summary.FirstAlert_s(i) = events.Received_s(first);
+            summary.PredictedLead_s(i) = events.Lead_s(first);
+        end
+    end
 end
 assert(~any(~summary.UpdatedResolved & summary.UpdatedPassed), ...
     "UAV:Replay:Unresolved","A diagnostic fallback cannot count as a successful flight.")
