@@ -125,6 +125,25 @@ The largest tracking error in the original runs was 3.67 m, so I asked the plann
 
 The scheduler chose the same departure times of 6, 0 and 3 seconds. I replayed the same gusts and measurement errors for the [matched comparison](Results/Budapest_Tracking_Trials.csv). Another 100 trials with fresh disturbances also finished without map warnings or passes below 10 m. These results cover the simulated conditions tested. Larger tracking errors could take a drone outside the checked corridor.
 
+## What if something crosses the route after takeoff?
+
+I set up a moving obstacle to reach the middle of UAV 1’s last leg at the same time as the drone. The planner first learns about it **56.16 seconds into the flight**. At that point UAV 1 is still heading for its last turn. It can wait there or take a short detour. The other two drones keep their plans.
+
+![MATLAB plan view of the moving obstacle and UAV 1’s detour, with the original and revised separation over time](Results/figures/Budapest_Dynamic_Obstacle.png)
+
+The orange circle shows the 10 m threshold at the instant the original paths would have met. With the nominal timing, the planner chose a detour that kept UAV 1 at least 15.97 m away.
+
+I then replayed the [same 100 wind and tracking trials](Results/Budapest_Dynamic_Trials.csv) with this crossing fixed in place and time. **63 flights waited and 37 took a detour.** The median extra time to finish all three deliveries was 6 seconds.
+
+| Result across 100 trials | Original route | With replanning |
+|---|---:|---:|
+| Passes within 10 m of the moving obstacle | 100 | 0 |
+| Closest pass to the obstacle | 0.18 m | 12.18 m |
+| Closest pass between delivery drones | 12.75 m | 12.75 m |
+| Trials with a map warning | 0 | 0 |
+
+This is a deliberately difficult crossing. The simulation supplies a single accurate position and velocity report and assumes the obstacle continues straight at 2 m/s. Late reports, changing headings and missed detections still need testing in Budapest.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
@@ -133,13 +152,16 @@ I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Nav
 Multi_UAV_Planner
 ```
 
-This loads or builds the Budapest map, runs the earlier experiments, plays the three-drone schedule at four times simulation speed and plots the 100 trials. You can inspect a trial, replay the nominal flights or try a different threshold without repeating the survey.
+This loads or builds the Budapest maps, runs the earlier experiments and finishes with a replay of the moving crossing. You can inspect a trial, replay the nominal flights or try a different threshold without repeating the survey.
 
 ```matlab
 timingTrials(55,:)                              % inspect the closest constrained pass
 windTrials(55,:)                                % compare disturbances on that flight
 windTrials(any(windTrials.CombinedInvalid,2),:) % inspect map warnings
 tracking.Trials(84,:)                           % compare the former UAV 3 warning
+dynamic.Trials(1:5,:)                            % inspect decisions and delays
+showDynamicObstacle(dynamic,1)                   % replay the crossing in real time
+showDynamicObstacle(dynamic,0)                   % pause at the original crossing
 showCoordinatedFlights(tracking.Map, tracking.Fleet, 1) % revised nominal flights
 showCoordinatedFlights(map3D, robustFleet, 1)   % replay the uncertainty-aware schedule
 showCoordinatedFlights(map3D, limitedFleet, 1)  % replay with braking and turns

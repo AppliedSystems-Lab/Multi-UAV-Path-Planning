@@ -15,8 +15,56 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Three-UAV scheduling | Yes | Nominal and uncertainty-aware departures | 0 of 100 matched trials below 10 m with departures [6, 0, 3] s | Scheduling assumes exact tracking and a fixed speed cap per flight | Evaluate pairwise margins under larger gusts |
 | Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 original warnings, 32 with extra scans, zero after route adjustment | Synthetic wind and no actuator limits | Test offset controller saturation |
 | Tracking-aware obstacle avoidance | Yes | Static route adjustment and conservative map fusion | All revised legs cleared the 4 m margin | Fixed endpoints and bounded waypoint search | Try additional delivery locations |
+| Moving obstacle | Yes | Event-triggered holds and detours | 100 matched crossings, 63 holds and 37 detours | One exact constant-velocity report | Vary report latency and obstacle heading |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 43 tests pass, including five corridor and replay tests | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 49 tests pass, including six moving obstacle tests | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Moving obstacle experiment
+
+`dynamicObstacleExperiment` constructs a 60 m track perpendicular in plan
+to the final leg of UAV 1. The track passes through its 3D midpoint at
+71.16 s and runs from 56.16 to 86.16 s. The merged map validator checks
+the track once. The same track is used for every timing and wind trial.
+The simulation supplies its initial state directly at the alert time.
+
+`replanMovingObstacle` uses the reported obstacle state, departure times,
+speed caps and remaining reference paths. Future gusts and measurement
+errors are excluded from the decision. A predicted pass closer than
+14 m triggers a search at the last planned stop before the encounter
+with at least one second of lead time. The incoming leg is preserved.
+
+- Try whole-second holds up to 12 s, extending the normal turn at rest.
+- Try one extra waypoint 12 or 20 m to either side of the leg midpoint.
+  Keep the 4 m tracking corridor, braking and turn limits on both new legs.
+- Choose the earliest arrival of the affected UAV. Check the moving
+  obstacle across the active interval and require 18 m of predicted
+  separation from peers after the maneuver begins, allowing 4 m of
+  drift per vehicle. The actual replay threshold is 10 m between centers.
+- Return an unresolved result when no candidate passes. A decision
+  taking longer than the time available is also excluded from successes.
+
+The saved run measured a median 17 ms and a maximum 24 ms of MATLAB
+decision time. The shortest interval between detection and the planned
+stop was 5.80 s. These measurements exclude sensing, communication,
+playback and the subsequent wind replay. They vary by machine and load.
+The experiment is a simulation with one report and one decision per
+trial. It does not establish a hardware timing guarantee.
+
+The disturbance replay uses the tracking comparison's reference durations
+and seeds. `movingSeparation` checks the interval from detection to the
+earlier of track expiry and fleet completion, including hover periods.
+An independent 1 ms sampling check agreed with all 200 before/after
+threshold decisions within 0.000025 m of the continuous minima. No
+replanned map samples were invalid. The CSV's `RevisedMin_m` and
+`RevisedFinish_s` refer to the prior tracking-aware route. `Before_m`
+and `After_m` measure obstacle clearance, and `FleetMin_m` measures
+separation among delivery UAVs after replanning.
+
+```matlab
+Multi_UAV_Planner
+writetable(dynamic.Trials,"Results/Budapest_Dynamic_Trials.csv")
+exportgraphics(dynamicFigure,"Results/figures/Budapest_Dynamic_Obstacle.png",Resolution=130)
+```
 
 ## Tracking-aware route comparison
 

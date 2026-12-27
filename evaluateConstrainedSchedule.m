@@ -1,13 +1,15 @@
-function flight = evaluateConstrainedSchedule(routes,delays,speed,acceleration,turnRate)
+function flight = evaluateConstrainedSchedule(routes,delays,speed,acceleration,turnRate,options)
 %EVALUATECONSTRAINEDSCHEDULE Stop at each waypoint and turn in place.
 % Speed is a cap (m/s), acceleration applies to both ramps (m/s^2) and
 % turnRate limits the change of 3-D travel direction (degrees/s).
+% Hold = [UAV, interior waypoint, seconds] extends a scheduled stop.
 arguments
     routes (1,:) cell
     delays (1,:) double {mustBeReal,mustBeFinite,mustBeNonnegative}
     speed (1,:) double {mustBeReal,mustBeFinite,mustBePositive}
     acceleration (1,1) double {mustBeReal,mustBeFinite,mustBePositive}
     turnRate (1,1) double {mustBeReal,mustBeFinite,mustBePositive}
+    options.Hold (1,3) double {mustBeReal,mustBeFinite,mustBeNonnegative} = [0 0 0]
 end
 count = numel(routes);
 if count < 2 || numel(delays) ~= count
@@ -18,8 +20,13 @@ if isscalar(speed)
 elseif numel(speed) ~= count
     error("UAV:Schedule:Speed","Provide one speed or one per vehicle.")
 end
+holdAt = options.Hold;
+if any(holdAt) && (any(mod(holdAt(1:2),1)~=0) || holdAt(1)<1 || holdAt(1)>count || ...
+        holdAt(2)<2 || holdAt(2)>=size(routes{holdAt(1)},1))
+    error("UAV:Schedule:Hold","Specify a UAV and an interior waypoint for the hold.")
+end
 profiles = arrayfun(@(k) buildProfile(routes{k},delays(k),speed(k), ...
-    acceleration,turnRate),1:count);
+    acceleration,turnRate,holdAt(2),holdAt(3)*(holdAt(1)==k)),1:count);
 % On the shared time intervals each vehicle has constant acceleration.
 knots = unique(vertcat(profiles.Time));
 [x,v,a] = arrayfun(@(p) statesAt(p,knots),profiles,UniformOutput=false);
@@ -33,6 +40,9 @@ for j = 1:size(pairs,1)
         v{first}-v{second},a{first}-a{second});
 end
 flight.Profiles = profiles;
+flight.Acceleration = acceleration;
+flight.TurnRate = turnRate;
+flight.Hold = holdAt;
 flight.Delays = delays;
 flight.ArrivalTimes = arrayfun(@(p) p.Time(end),profiles);
 flight.Pairs = pairs;
@@ -50,7 +60,7 @@ for j = 1:size(pairs,1)
 end
 end
 
-function p = buildProfile(route,delay,speed,accel,turnRate)
+function p = buildProfile(route,delay,speed,accel,turnRate,waypoint,wait)
 validateattributes(route,{'double'},{'real','finite','2d','ncols',3});
 legs = diff(route,1,1);
 lengths = vecnorm(legs,2,2);
@@ -78,6 +88,9 @@ for i = 1:n
     if i < n
         next = directions(i+1,:);
         turn = atan2d(norm(cross(d,next)),dot(d,next))/turnRate;
+        if i+1 == waypoint
+            turn = turn+wait;
+        end
     end
     j = 2+4*(i-1);
     duration(j:j+3) = [ramp; cruise; ramp; turn];

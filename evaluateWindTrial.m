@@ -1,7 +1,8 @@
-function trial = evaluateWindTrial(flight,seed,options)
+function [trial,errors] = evaluateWindTrial(flight,seed,options)
 %EVALUATEWINDTRIAL Replay a constrained flight with synthetic disturbances.
 % Wind and position sensing errors drive a linear feedback model. The two
 % responses can be added exactly, keeping all three comparisons matched.
+% Optional second output holds continuous offset profiles for obstacle checks.
 arguments
     flight (1,1) struct
     seed (1,1) double {mustBeInteger,mustBeNonnegative,mustBeFinite}

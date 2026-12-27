@@ -335,4 +335,17 @@ if ~isempty(fleet.After) && ~isempty(robustFleet.After)
         tracking.Fleet.After.Delays,min(comparison.RevisedMin_m), ...
         nnz(comparison.RevisedViolation),separationThreshold);
     trackingFigure = showTrackingExperiment(fleetRoutes,tracking);
+
+    %% Moving obstacle first reported during flight
+    dynamic = dynamicObstacleExperiment(tracking,sv.StateSpace,sv.ValidationDistance);
+    encounters = dynamic.Trials;
+    fprintf("\nMoving crossing | %d/%d below %.1f m without replanning | %d holds | %d detours\n", ...
+        nnz(encounters.Before_m<dynamic.Threshold),height(encounters),dynamic.Threshold, ...
+        nnz(encounters.Action=="hold"),nnz(encounters.Action=="detour"));
+    fprintf("Replanned | %d/%d passed | %d unresolved | worst separation %.3f m | median added time %.2f s\n", ...
+        nnz(encounters.Passed),height(encounters),nnz(~encounters.Resolved), ...
+        min(encounters.After_m),median(encounters.Finish_s-encounters.RevisedFinish_s,"omitnan"));
+    if ~isempty(dynamic.Decision.After)
+        dynamicFigure = showDynamicObstacle(dynamic);
+    end
 end
