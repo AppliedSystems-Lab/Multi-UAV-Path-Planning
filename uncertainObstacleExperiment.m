@@ -1,4 +1,4 @@
-function result = uncertainObstacleExperiment(tracking,dynamic,space,validationDistance,options)
+function [result,logs] = uncertainObstacleExperiment(tracking,dynamic,space,validationDistance,options)
 %UNCERTAINOBSTACLEEXPERIMENT Compare a single report with repeated updates.
 % Both strategies receive the same delayed sensor log. Neither sees truth.
 arguments
@@ -22,6 +22,7 @@ t.ObstacleSeed = options.SeedBase+t.Trial;
 t.IdealMin_m = dynamic.Trials.After_m;
 t.IdealPassed = dynamic.Trials.Passed;
 n = height(t);
+logs = struct([]);
 t.DetectionDelay_s = zeros(n,1);
 t.FirstReport_s = zeros(n,1);
 t.DecisionDeadline_s = zeros(n,1);
@@ -91,6 +92,14 @@ for i = 1:n
         candidate = candidates.(label);
         [actual,errors] = evaluateWindTrial(candidate,t.Seed(i),ReferenceDurations=durations);
         encounter = movingSeparation(candidate,truth,errors);
+        if nargout>1 && label=="Updated"
+            logs(i).Trial = cases.Trial(i);
+            logs(i).Reports = reports;
+            logs(i).Decisions = updated.History;
+            logs(i).Truth = truth;
+            logs(i).Flight = candidate;
+            logs(i).Closest = encounter;
+        end
         xyz = vertcat(actual.Combined.Positions{:});
         states = [xyz repmat([1 0 0 0],size(xyz,1),1)];
         t.(label+"MapInvalid")(i) = ~all(isStateValid(sv,states));

@@ -22,6 +22,34 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 
 ## Delayed detection and changing obstacle motion
 
+### Headless regression cases
+
+`replayObstacleTrial` keeps the map checks and wind model but skips the
+route search, graphics and unrelated trials. The saved ENU routes came
+from `tracking.Routes` in the full planner. The reference fleet departs
+at [6, 0, 3] s with an 8 m/s speed cap, 2 m/s² ramps and 60 degrees/s
+turns. The tracking CSV supplies each flight's perturbed launch times,
+speeds, wind seed and reference durations. The replay recomputes
+separation from obstacle entry through fleet completion.
+
+Run `verifyObstacleReplay` for the late and exhausted cases (primary
+5 and 43) and the validation miss (43). Run `verifyObstacleReplay(true)`
+for both complete sets. The decision log indexes into the full sensor
+table so the delivered window can be checked at each decision. A late
+case has an empty decision log and a recorded deadline.
+
+To regenerate the route input after an intentional baseline change, run
+
+```matlab
+Multi_UAV_Planner
+p = tracking.Routes;
+uav = repelem((1:3)',cellfun(@(x) size(x,1),p));
+points = array2table([uav vertcat(p{:})],VariableNames=["Vehicle","East_m","North_m","Up_m"]);
+writetable(points,"Results/Budapest_Tracking_Routes.csv")
+```
+
+### Full experiment
+
 `uncertainObstacleExperiment` reuses all 100 flight, wind and tracking
 seeds (10001 through 10100). Obstacle seeds are 20001 through 20100
 for the main run and 30001 through 30100 for validation. Only the obstacle

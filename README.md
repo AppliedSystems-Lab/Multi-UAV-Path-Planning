@@ -166,6 +166,21 @@ I counted a trial as a pass only if the planner found a response, all three dron
 
 The second set exposed a limit. In trial 43, UAV 1 waited six seconds, then committed to crossing. The obstacle turned and slowed about 0.7 seconds later. The gap fell to **9.63 m**. The planner still needs a way to respond once the drone has left its last stop.
 
+### Replay a missed crossing without opening figures
+
+The [primary run](Results/Budapest_Uncertain_Trials.csv) uses seed base 20000. Trial 5 had a late report and trial 43 exhausted its wait. In the [validation run](Results/Budapest_Uncertain_Validation.csv), seed base 30000 gives the same flights different obstacle movements and sensor readings.
+
+```matlab
+[t,log] = replayObstacleTrial(43,SeedBase=30000);
+disp(log.Decisions)   % measurement and receipt times for each decision
+disp(t(:,["LastDecision_s","NextChange_s","Departure_s","Closest_s","UpdatedMin_m"]))
+[primary,logs] = replayObstacleTrial([5 43]);
+verifyObstacleReplay         % check all three cases
+verifyObstacleReplay(true)   % compare both sets of 100 against the saved runs
+```
+
+The replay uses the [saved waypoints](Results/Budapest_Tracking_Routes.csv) and [flight inputs](Results/Budapest_Tracking_Trials.csv) with the two Budapest surveys. It reruns the decisions, wind and clearance checks. For an unresolved encounter, departure and clearance describe a diagnostic replay. They never qualify as a successful delivery.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.

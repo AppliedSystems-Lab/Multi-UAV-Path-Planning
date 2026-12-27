@@ -20,12 +20,16 @@ end
 depart = flight.Profiles(k).WaypointDeparture(idx);
 plan = struct("Action","late","Flight",flight,"Resolved",false,"Wait",0, ...
     "Updates",0,"DecisionTime",depart-1,"LastSample",NaN);
+plan.History = table('Size',[0 3],'VariableTypes',["double","double","double"], ...
+    'VariableNames',["Decision_s","FirstIndex","LastIndex"]);
 caps = [flight.Profiles.SpeedCap];
 % A new direction must be chosen before the turn starts. A hold can
 % still be extended once the incoming leg has been completed.
 turnDeadline = flight.Profiles(k).WaypointArrival(idx)-1;
 if any(reports.Received_s<=turnDeadline)
-    [estimate,last] = forecast(reports,turnDeadline);
+    [estimate,indices] = forecastObstacle(reports,turnDeadline);
+    plan.History(end+1,:) = {turnDeadline,indices(1),indices(end)};
+    last = reports.Sample_s(indices(end));
     plan.Updates = 1;
     horizon = flight.ArrivalTimes(k)-last;
     buffer = 2*hypot(options.PositionStd,options.VelocityStd*horizon);
@@ -54,7 +58,9 @@ for wait = 0:options.MaxWait
     plan.Wait = wait;
     plan.DecisionTime = now;
     plan.Updates = plan.Updates+1;
-    [estimate,plan.LastSample] = forecast(reports,now);
+    [estimate,indices] = forecastObstacle(reports,now);
+    plan.History(end+1,:) = {now,indices(1),indices(end)};
+    plan.LastSample = reports.Sample_s(indices(end));
     prediction = movingSeparation(plan.Flight,estimate);
     % A heuristic buffer for noisy position and extrapolated velocity.
     % It cannot bound an unreported change in heading.
@@ -137,14 +143,4 @@ for shift = [12 -12 20 -20]
     best = test;
     return
 end
-end
-
-function [estimate,last] = forecast(reports,now)
-recent = find(reports.Received_s<=now,4,"last");
-last = reports.Sample_s(recent(end));
-ages = now-reports.Sample_s(recent);
-velocities = reports.Velocity_mps(recent,:);
-estimate = struct("StartTime",now,"EndTime",Inf, ...
-    "Position",mean(reports.Position_m(recent,:)+ages.*velocities,1), ...
-    "Velocity",mean(velocities,1));
 end

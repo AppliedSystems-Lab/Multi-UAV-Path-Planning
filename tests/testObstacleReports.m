@@ -97,6 +97,24 @@ late = guardFinalLeg(d.routes,d.f,1,r(2:end,:),2,0.5,d.sv);
 verifyFalse(tc,late.Resolved);
 verifyEqual(tc,late.Action,"late");
 verifyEqual(tc,late.Flight,d.f);
+verifyEmpty(tc,late.History);
+end
+
+function testHistoryIncludesOnlyDeliveredObservations(tc)
+d = tc.TestData;
+r = logOfPositions((2:0.5:10)',10*ones(17,1));
+% Block the early detour so that all three decision times are exercised.
+plan = guardFinalLeg(d.routes,d.f,1,r,2,0.5,makeValidator(3),MaxWait=1);
+verifyEqual(tc,plan.History.Decision_s,[6;7.5;8.5]);
+for i = 1:height(plan.History)
+    row = plan.History(i,:);
+    expected = find(r.Received_s<=row.Decision_s,4,"last");
+    verifyEqual(tc,(row.FirstIndex:row.LastIndex)',expected);
+end
+end
+
+function testInvalidTrialRejectedBeforeSurvey(tc)
+verifyError(tc,@() replayObstacleTrial(101),"UAV:Replay:Trial");
 end
 
 function testBypassAfterWaitingPreservesSpentTime(tc)
