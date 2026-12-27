@@ -348,4 +348,14 @@ if ~isempty(fleet.After) && ~isempty(robustFleet.After)
     if ~isempty(dynamic.Decision.After)
         dynamicFigure = showDynamicObstacle(dynamic);
     end
+
+    %% Unexpected course changes, late detection and noisy reports
+    uncertain = uncertainObstacleExperiment(tracking,dynamic,sv.StateSpace,sv.ValidationDistance);
+    stress = uncertain.Trials;
+    fprintf("\nDelayed detection | %d matched trials | %d passed with one report, %d with updates\n", ...
+        height(stress),nnz(stress.SinglePassed),nnz(stress.UpdatedPassed));
+    fprintf("Updates | %d late reports | %d exhausted waits | %d failed after a decision\n", ...
+        nnz(stress.UpdatedAction=="late"),nnz(stress.UpdatedAction=="exhausted"), ...
+        nnz(stress.UpdatedResolved & ~stress.UpdatedPassed));
+    uncertaintyFigure = showUncertainObstacle(uncertain);
 end

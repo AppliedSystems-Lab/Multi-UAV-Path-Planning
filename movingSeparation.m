@@ -1,15 +1,25 @@
 function encounter = movingSeparation(flight,obstacle,errors)
 %MOVINGSEPARATION Continuous center distance while a moving track is active.
-% Position is ENU at StartTime. Velocity is constant through EndTime.
+% Each element is a constant-velocity segment, positioned at its StartTime.
 arguments
     flight (1,1) struct
-    obstacle (1,1) struct
+    obstacle (1,:) struct {mustBeNonempty}
     errors struct = struct([])
+end
+if numel(obstacle)>1
+    encounter = movingSeparation(flight,obstacle(1),errors);
+    for j = 2:numel(obstacle)
+        next = movingSeparation(flight,obstacle(j),errors);
+        if next.Minimum < encounter.Minimum
+            encounter = next;
+        end
+    end
+    return
 end
 validateattributes(obstacle.Position,{'double'},{'size',[1 3],'real','finite'});
 validateattributes(obstacle.Velocity,{'double'},{'size',[1 3],'real','finite'});
 validateattributes(obstacle.StartTime,{'double'},{'scalar','finite','nonnegative'});
-validateattributes(obstacle.EndTime,{'double'},{'scalar','finite','>',obstacle.StartTime});
+validateattributes(obstacle.EndTime,{'double'},{'scalar','real','>',obstacle.StartTime});
 start = obstacle.StartTime;
 finish = min(obstacle.EndTime,max(flight.ArrivalTimes));
 encounter.Minimum = Inf;

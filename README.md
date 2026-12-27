@@ -142,7 +142,29 @@ I then replayed the [same 100 wind and tracking trials](Results/Budapest_Dynamic
 | Closest pass between delivery drones | 12.75 m | 12.75 m |
 | Trials with a map warning | 0 | 0 |
 
-This is a deliberately difficult crossing. The simulation supplies a single accurate position and velocity report and assumes the obstacle continues straight at 2 m/s. Late reports, changing headings and missed detections still need testing in Budapest.
+That crossing gives the planner one accurate report and an obstacle that keeps moving straight at 2 m/s.
+
+## What if the obstacle changes direction?
+
+I kept the same 100 flights and gave the obstacle four unannounced changes of direction and speed. I then delayed the first detection by up to 9 seconds. The sensor takes two readings a second and each takes half a second to arrive. For the last two comparisons I added random errors to each axis, with standard deviations of 1 m for position and 0.3 m/s for velocity. These are simulated sensor settings.
+
+| Crossing and planner | [First 100 trials](Results/Budapest_Uncertain_Trials.csv) | [100 fresh obstacle and sensor draws](Results/Budapest_Uncertain_Validation.csv) |
+|---|---:|---:|
+| Straight path, immediate accurate report | 100 passed | 100 passed |
+| Changing course, immediate accurate report | 71 | 73 |
+| Changing course, delayed accurate report | 56 | 64 |
+| Changing course, delayed noisy report | 39 | 46 |
+| Same delayed, noisy readings with repeated checks | **82** | **86** |
+
+UAV 1 can now use the latest four readings to estimate where the obstacle is heading. It checks again every second while waiting at the last turn. In the first 100 trials, 42 flights waited and then continued straight, 15 took a detour straight away and 25 took a detour after waiting.
+
+![MATLAB view of trial 14 with the obstacle's actual path, readings available to UAV 1 and the results of all five comparisons](Results/figures/Budapest_Uncertain_Obstacle.png)
+
+In the first set, 45 trials that failed with one noisy report passed with updates. Two went the other way. Both planners passed the same 37 trials, so I used those to compare delivery times. With updates, the last delivery finished **3.89 seconds later** in the median paired comparison.
+
+I counted a trial as a pass only if the planner found a response, all three drones stayed at least 10 m from each other and the obstacle, and the map checks passed. In the first set, 15 alerts arrived too late and 3 flights ran out of options after waiting 12 seconds. All 18 count as failures.
+
+The second set exposed a limit. In trial 43, UAV 1 waited six seconds, then committed to crossing. The obstacle turned and slowed about 0.7 seconds later. The gap fell to **9.63 m**. The planner still needs a way to respond once the drone has left its last stop.
 
 ## Run it in MATLAB
 
@@ -152,7 +174,7 @@ I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Nav
 Multi_UAV_Planner
 ```
 
-This loads or builds the Budapest maps, runs the earlier experiments and finishes with a replay of the moving crossing. You can inspect a trial, replay the nominal flights or try a different threshold without repeating the survey.
+This loads or builds the Budapest maps, runs the earlier experiments and finishes with the comparison of delayed and noisy reports. You can inspect a trial, replay the nominal flights or try a different threshold without repeating the survey.
 
 ```matlab
 timingTrials(55,:)                              % inspect the closest constrained pass
@@ -160,6 +182,8 @@ windTrials(55,:)                                % compare disturbances on that f
 windTrials(any(windTrials.CombinedInvalid,2),:) % inspect map warnings
 tracking.Trials(84,:)                           % compare the former UAV 3 warning
 dynamic.Trials(1:5,:)                            % inspect decisions and delays
+stress(~stress.UpdatedPassed,:)                  % inspect failed crossings
+showUncertainObstacle(uncertain)                 % compare the five cases
 showDynamicObstacle(dynamic,1)                   % replay the crossing in real time
 showDynamicObstacle(dynamic,0)                   % pause at the original crossing
 showCoordinatedFlights(tracking.Map, tracking.Fleet, 1) % revised nominal flights

@@ -15,9 +15,75 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Three-UAV scheduling | Yes | Nominal and uncertainty-aware departures | 0 of 100 matched trials below 10 m with departures [6, 0, 3] s | Scheduling assumes exact tracking and a fixed speed cap per flight | Evaluate pairwise margins under larger gusts |
 | Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 original warnings, 32 with extra scans, zero after route adjustment | Synthetic wind and no actuator limits | Test offset controller saturation |
 | Tracking-aware obstacle avoidance | Yes | Static route adjustment and conservative map fusion | All revised legs cleared the 4 m margin | Fixed endpoints and bounded waypoint search | Try additional delivery locations |
-| Moving obstacle | Yes | Event-triggered holds and detours | 100 matched crossings, 63 holds and 37 detours | One exact constant-velocity report | Vary report latency and obstacle heading |
+| Moving obstacle | Yes | Event-triggered holds and detours | 100 matched straight crossings, 63 holds and 37 detours | Single crossing location | Vary the encounter geometry |
+| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | Late alerts and turns after departure | Reassess the crossing in flight |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 49 tests pass, including six moving obstacle tests | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 56 tests pass, including seven for uncertain obstacle reports | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Delayed detection and changing obstacle motion
+
+`uncertainObstacleExperiment` reuses all 100 flight, wind and tracking
+seeds (10001 through 10100). Obstacle seeds are 20001 through 20100
+for the main run and 30001 through 30100 for validation. Only the obstacle
+and sensor draws change between sets. To reproduce both from the project root, run
+
+```matlab
+Multi_UAV_Planner
+writetable(uncertain.Trials,"Results/Budapest_Uncertain_Trials.csv")
+exportgraphics(uncertaintyFigure,"Results/figures/Budapest_Uncertain_Obstacle.png",Resolution=130)
+validation = uncertainObstacleExperiment(tracking,dynamic,sv.StateSpace,sv.ValidationDistance,SeedBase=30000);
+writetable(validation.Trials,"Results/Budapest_Uncertain_Validation.csv")
+```
+
+`simulateObstacleReports` starts the obstacle on the original crossing.
+It changes course once in each of four time windows, 3–6, 9–12, 15–18
+and 21–24 s after entry. Each new heading is within 40 degrees of the
+original heading and speed is between 1.25 and 2.75 m/s. These draws are
+uniform. Every segment must clear the merged map. After 30 s the obstacle
+stays at its final position through fleet completion.
+
+The first sample comes 0–9 s after entry, drawn uniformly. Reports arrive
+at 2 Hz with 0.5 s latency. Independent Gaussian errors on each axis have
+standard deviations of 1 m and 0.3 m/s. The single-report planner treats
+the first measurement as current when received and extrapolates it at
+constant velocity. The controls supply an immediate accurate start
+(`Turns`) or the accurate first sample with both delays (`Delayed`).
+`Single` and `Updated` share the same noisy log.
+
+`guardFinalLeg` projects up to four delivered measurements to decision
+time and averages them. It checks a bypass one second before UAV 1 reaches
+its final stop, then checks release one second before departure and every
+second during a hold of up to 12 s. It can still turn onto a bypass after
+the wait. The nominal obstacle clearance target is 10 m plus the 4 m
+tracking margin and a sensor allowance of `2*hypot(1,0.3*horizon)` metres.
+It also tests headings 30 degrees either side of the estimate against
+14 m. These checks are heuristics. The one-second lead is simulated.
+
+| Outcome with updates | First 100 | Validation 100 |
+|---|---:|---:|
+| Passed | 82 | 86 |
+| No report by the release decision deadline | 15 | 12 |
+| No acceptable response after 12 s | 3 | 1 |
+| Accepted response below 10 m on replay | 0 | 1 |
+
+For trials that passed with both policies, the median of
+`UpdatedFinish_s - SingleFinish_s` was 3.89 s (37 matched trials) and
+2.47 s (45 validation trials). This excludes unresolved flights and
+avoids comparing different groups of successful deliveries.
+
+Scoring starts at physical entry, including time before detection.
+The continuous separation check splits at each obstacle turn, flight
+phase and tracking update. Map checks sample the flown paths every 0.01 s.
+An independent 1 ms check agreed on all 200 primary single-report and
+updated clearance classifications, with errors below 0.0004 m.
+Unresolved rows always fail. Their distances and finish times describe
+diagnostic replays of the original flight or the last hold candidate.
+
+The closest accepted response in the first set cleared 10.12 m.
+Validation trial 43 reached 9.63 m at 78.34 s after a course change at
+71.79 s, shortly after the release decision at 71.09 s. Future reports
+cannot change the plan once the drone commits. Neither set tests sensor
+dropouts after detection or hardware processing deadlines.
 
 ## Moving obstacle experiment
 

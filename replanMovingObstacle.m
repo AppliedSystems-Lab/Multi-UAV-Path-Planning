@@ -11,6 +11,7 @@ arguments
     options.MaxWait (1,1) double {mustBeInteger,mustBeNonnegative,mustBeFinite} = 12
     options.Offsets (1,:) double {mustBePositive,mustBeFinite} = [12 20]
     options.LeadTime (1,1) double {mustBePositive,mustBeFinite} = 1
+    options.SensorBuffer (1,1) double {mustBeNonnegative,mustBeFinite} = 0
 end
 if numel(routes)~=numel(flight.Profiles) || any(flight.Hold)
     error("UAV:Replan:Input","Provide the original routes and their uninterrupted flight.")
@@ -18,7 +19,7 @@ end
 before = movingSeparation(flight,obstacle);
 plan = struct("Action","unchanged","Before",before,"After",flight, ...
     "Routes",{routes},"Waypoint",NaN,"Deadline",NaN,"Predicted",before);
-if before.Minimum >= threshold+margin
+if before.Minimum >= threshold+margin+options.SensorBuffer
     return
 end
 plan.Action = "unresolved";
@@ -77,7 +78,7 @@ end
     function accepted = consider(test,paths,action)
         % No future gust or sensor samples are available to the planner.
         predicted = movingSeparation(test,obstacle);
-        accepted = predicted.Minimum >= threshold+margin && ...
+        accepted = predicted.Minimum >= threshold+margin+options.SensorBuffer && ...
             test.Minimum >= threshold && peersClear(test,k,plan.Deadline,threshold+2*margin);
         if accepted
             best = test.ArrivalTimes(k);
@@ -87,19 +88,4 @@ end
             plan.Predicted = predicted;
         end
     end
-end
-
-function clear = peersClear(flight,k,start,required)
-% Each aircraft can drift toward the other after the maneuver begins.
-t = vertcat(flight.Profiles.Time);
-t = unique([start; t(t>start)]);
-[x,v,a] = statesAt(flight.Profiles(k),t);
-clear = true;
-for j = setdiff(1:numel(flight.Profiles),k)
-    [y,w,b] = statesAt(flight.Profiles(j),t);
-    if closestApproach(t,x-y,v-w,a-b) < required
-        clear = false;
-        return
-    end
-end
 end
