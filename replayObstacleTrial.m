@@ -2,10 +2,15 @@ function [summary,logs] = replayObstacleTrial(trials,options)
 %REPLAYOBSTACLETRIAL Recompute selected Budapest encounters without graphics.
 % [t,log] = replayObstacleTrial(43,SeedBase=30000)
 % [t,logs] = replayObstacleTrial([5 43])  % primary late and exhausted cases
+% [t,log] = replayObstacleTrial(43,SeedBase=30000,Respond=true)
 arguments
     trials (1,:) double {mustBeNonempty,mustBePositive,mustBeInteger,mustBeFinite}
     options.SeedBase (1,1) double {mustBeNonnegative,mustBeInteger,mustBeFinite} = 20000
     options.Monitor (1,1) logical = true
+    options.Respond (1,1) logical = false
+end
+if options.Respond && ~options.Monitor
+    error("UAV:Replay:Monitor","Enable the monitor to test in-flight responses.")
 end
 % Freeze the validated routes and flight inputs, never the scored outcomes.
 root = fullfile(fileparts(mfilename("fullpath")),"Results");
@@ -34,6 +39,10 @@ tracking.Trials = cases;
 dynamic = dynamicObstacleExperiment(tracking,space,0.5);
 [study,logs] = uncertainObstacleExperiment(tracking,dynamic,space,0.5,SeedBase=options.SeedBase);
 summary = study.Trials;
+if options.Respond
+    sv = validatorOccupancyMap3D(space,Map=tracking.Map,ValidationDistance=0.5);
+    results = cell(height(summary),1);
+end
 summary.Departure_s = nan(height(summary),1);
 summary.NextChange_s = nan(height(summary),1);
 summary.Closest_s = nan(height(summary),1);
@@ -68,7 +77,50 @@ for i = 1:numel(logs)
             summary.PredictedLead_s(i) = events.Lead_s(first);
         end
     end
+    if options.Respond
+        logs(i).ReferenceDurations_s = cases.ReferenceDurations_s(i,:);
+        [results{i},logs(i).Response] = scoreResponse(logs(i),summary(i,:), ...
+            cases.ReferenceDurations_s(i,:),sv,tracking.Fleet.Threshold,tracking.Margin);
+    end
+end
+if options.Respond
+    summary = [summary vertcat(results{:})];
 end
 assert(~any(~summary.UpdatedResolved & summary.UpdatedPassed), ...
     "UAV:Replay:Unresolved","A diagnostic fallback cannot count as a successful flight.")
+end
+
+function [row,response] = scoreResponse(log,baseline,durations,sv,threshold,margin)
+% An unresolved dispatch has no approved flight to revise. Retain the
+% diagnostic distance for comparison without treating it as a recovery.
+events = log.Monitor;
+if ~baseline.UpdatedResolved
+    events = events([],:);
+end
+response = respondToAlert(log.Flight,1,log.Reports,events,sv,threshold,margin);
+if ~baseline.UpdatedResolved
+    response.Action = "unresolved";
+    response.Reason = baseline.UpdatedAction;
+    response.Resolved = false;
+end
+minimum = baseline.UpdatedMin_m;
+peer = baseline.UpdatedFleetMin_m;
+invalid = baseline.UpdatedMapInvalid;
+closest = baseline.Closest_s;
+if response.Resolved && response.Action~="unchanged"
+    [actual,errors] = evaluateWindTrial(response.Flight,baseline.Seed,ReferenceDurations=durations);
+    encounter = movingSeparation(response.Flight,log.Truth,errors);
+    minimum = encounter.Minimum;
+    closest = encounter.Time;
+    peer = actual.Combined.Minimum;
+    xyz = vertcat(actual.Combined.Positions{:});
+    invalid = ~all(isStateValid(sv,[xyz repmat([1 0 0 0],size(xyz,1),1)]));
+end
+passed = response.Resolved && minimum>=threshold && peer>=threshold && ~invalid;
+row = table(response.Action,response.Reason,response.Planning_s,response.Budget_s, ...
+    response.Command_s,response.Stop_s,response.PredictedMin_m,minimum,closest,peer, ...
+    invalid,max(response.Flight.ArrivalTimes),response.Resolved,passed, ...
+    VariableNames=["ResponseAction","ResponseReason","Planning_s","Budget_s", ...
+    "Command_s","Stop_s","PredictedMin_m","ResponseMin_m","ResponseClosest_s", ...
+    "ResponseFleetMin_m","ResponseMapInvalid","ResponseFinish_s","ResponseResolved","ResponsePassed"]);
 end

@@ -16,9 +16,58 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 original warnings, 32 with extra scans, zero after route adjustment | Synthetic wind and no actuator limits | Test offset controller saturation |
 | Tracking-aware obstacle avoidance | Yes | Static route adjustment and conservative map fusion | All revised legs cleared the 4 m margin | Fixed endpoints and bounded waypoint search | Try additional delivery locations |
 | Moving obstacle | Yes | Event-triggered holds and detours | 100 matched straight crossings, 63 holds and 37 detours | Single crossing location | Vary the encounter geometry |
-| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | Warnings cannot change a committed route | Test braking and diversion from the current state |
+| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | Reports continue after first detection | Simulate sensor outages |
+| In-flight braking and diversion | Experimental | Optional response to the first warning | 81/100 and 84/100 passed | Four unresolved warnings on previously successful flights | Add recovery when the route is blocked or reports go stale |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 62 tests pass, including nine for obstacle reports and four for in-flight monitoring | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 69 tests pass, including seven for in-flight responses | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Braking and diversion after the last stop
+
+Use the following commands to reproduce the response comparison and figure.
+
+```matlab
+[primary,validation] = verifyAlertResponse(true);
+writetable(primary,"Results/Budapest_Response_Trials.csv")
+writetable(validation,"Results/Budapest_Response_Validation.csv")
+[row,log] = replayObstacleTrial(43,SeedBase=30000,Respond=true);
+fig = showAlertResponse(row,log);
+exportgraphics(fig,"Results/figures/Budapest_Alert_Response.png",Resolution=130)
+```
+
+`respondToAlert` uses the first warning on an approved flight, with up to
+four measurements delivered by that instant. The aircraft continues on its
+original reference for one reporting interval (0.5 s). If the predicted
+closest approach comes before or at the command time, or MATLAB takes too
+long, the maneuver is rejected. Planning took 12–58 ms across 15 warnings
+in the saved runs. These are local timings for the response calculation,
+excluding sensing, monitoring, wind replay and plotting.
+
+At the command time, UAV 1 brakes at 2 m/s² along its current velocity.
+The stop distance is speed squared divided by twice the braking rate.
+The aircraft turns only at rest, at up to 60 degrees/s. It may resume
+directly after a 0–12 s wait or fly via a waypoint 12 or 20 m to either
+side. The planner selects the earliest feasible arrival. The original
+flight and its elapsed motion remain available in `log.Flight`.
+
+The map check covers the braking segment and new legs with 4 m of tracking
+allowance. Starting at the warning, the continuous forecast requires 14 m
+from the obstacle and 18 m from peers. Actual scoring replays both wind
+and tracking errors from the start with the original seeds and checks
+10 m separation continuously. Only the reference trajectory is available
+to the planner. The true obstacle and drift are used for scoring.
+
+The 200 replays include 31 unresolved dispatches, 154 unchanged clear
+flights, 10 straight restarts, one diversion and four rejected responses.
+Primary trial 32 and validation trials 52, 63 and 73 had only 0.96–1.79 s
+to predicted closest approach. No tested maneuver met the forecast
+margin. The original clearances in those rows are diagnostic and all four
+count as failures. No second intervention is attempted.
+
+`verifyAlertResponse` checks representative cases by default. The full
+run also verifies the unchanged baseline, the motion up to and including
+the command, unchanged peer profiles and all accepted clearance minima
+against 1 ms samples within 0.005 m. Unit tests cover a blocked bypass,
+an alert during final braking, a turn in progress and an expired deadline.
 
 ## Delayed detection and changing obstacle motion
 

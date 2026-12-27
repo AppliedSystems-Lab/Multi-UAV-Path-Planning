@@ -192,9 +192,31 @@ I added a monitor that listens for new reports between the final decision and ar
 | Primary 5, late report on the fallback route | 63.35 s | 6.84 m | 7.85 m at 69.77 s |
 | Primary 1, clear detour | None | — | 23.82 m at 73.01 s |
 
-In validation trial 43, the warning came **5.32 seconds before closest approach**. That gives us a window to test braking or a detour. The next step is to check whether either maneuver can maintain clearance.
+In validation trial 43, the warning came **5.32 seconds before closest approach**. That gave us a window to test braking or a detour.
 
 Across both sets the monitor warned before closest approach in all 28 replays that dropped below 10 m. Of those, 27 followed diagnostic fallback routes. It also warned on 14 of the 168 successful flights. Acting on every warning could delay deliveries that would already have cleared the obstacle.
+
+### Can UAV 1 still stop in time?
+
+I replayed the same flights with one chance to respond to the first warning. UAV 1 keeps flying for half a second while the planner calculates where it can stop. From there it can wait up to 12 seconds and resume the delivery, or turn and go around the obstacle.
+
+![MATLAB comparison of reference speed and actual obstacle clearance before and after braking in validation trial 43](Results/figures/Budapest_Alert_Response.png)
+
+In validation trial 43 the drone began braking at 73.52 s and stopped at 74.94 s. The closest pass improved from **9.63 m to 12.32 m**. The last delivery finished 2.30 seconds later. In primary trial 53, a detour increased clearance from 11.52 m to 17.52 m.
+
+| Same flights and sensor readings | Monitor only | With a response | Brakes | Detours |
+|---|---:|---:|---:|---:|
+| [Primary run](Results/Budapest_Response_Trials.csv) | 82/100 passed | 81/100 passed | 4 | 1 |
+| [Validation run](Results/Budapest_Response_Validation.csv) | 86/100 passed | 84/100 passed | 6 | 0 |
+
+All 11 accepted maneuvers increased clearance. Four other flights would have passed on their original routes, but the planner could not find a maneuver with the full 14 m forecast margin. I counted those as unresolved failures. Overall, we recovered one delivery and lost four, so the response remains optional.
+
+```matlab
+[row,log] = replayObstacleTrial(43,SeedBase=30000,Respond=true);
+showAlertResponse(row,log)
+verifyAlertResponse           % check the miss, a diversion, a clear flight and a late alert
+verifyAlertResponse(true)     % compare all 200 replays
+```
 
 ## Run it in MATLAB
 
