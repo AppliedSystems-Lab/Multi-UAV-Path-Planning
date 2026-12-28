@@ -245,6 +245,32 @@ The [30 recovery cases](Results/Budapest_Recovery_Cases.csv) replay six selected
 
 These are targeted checks. The drone can still estimate where the obstacle might go during an outage, but a change of direction could invalidate that estimate. The simulation checks the resulting flight against the actual obstacle track before accepting a delivery or abort.
 
+## Did in-flight replanning improve the Budapest runs?
+
+I ran the same 100 flights with three sets of obstacle movements and sensor readings. With continuous updates, recovery cleared the one observed breach of the 10 m minimum. It also left four previously successful flights unresolved. **The monitor completed 250 of 300 deliveries and recovery completed 247.** The recovery option stays off by default.
+
+| 100 flights per set | Monitor passes | Recovery passes | Recovery unresolved | Passes with a 5 s outage | Controlled aborts during outage test |
+|---|---:|---:|---:|---:|---:|
+| [Primary](Results/Budapest_Benchmark_v1_Primary.csv) | 82 | 81 | 19 | 77 | 4 |
+| [Validation](Results/Budapest_Benchmark_v1_Validation.csv) | 86 | 84 | 16 | 80 | 7 |
+| [Fresh](Results/Budapest_Benchmark_v1_Fresh.csv) | 82 | 82 | 18 | 79 | 3 |
+
+![MATLAB outcomes for each set and the clearance gained versus extra delivery time for 15 accepted maneuvers](Results/figures/Budapest_Benchmark_v1_Comparison.png)
+
+The dot for validation trial 43 shows the tradeoff. Braking increased clearance from 9.63 to 12.32 m and added 2.30 s. In primary trial 32 and validation trials 52, 63 and 73, the warning left less than 1.8 s to predicted closest approach. The planner could not verify a stop with the required margin, even though the original flights cleared 10 m. On the fresh set, all four maneuvers increased clearance without changing which flights passed.
+
+For flights both planners completed, recovery added an average of 0.15 s, 0.20 s and 0.19 s across the three sets. The median was zero in each set. In a separate test I dropped updates for the first five seconds after commitment. Median delays rose to 4.58 s, 4.58 s and 4.64 s against the original monitor runs.
+
+There were no map violations on scored flights. The slowest in-flight decision took 70.57 ms of its 500 ms budget. The first obstacle report still arrived too late in 15, 12 and 13 trials respectively. In-flight changes cannot recover a crossing the planner never approved.
+
+Run the full comparison from the repository root with
+
+```matlab
+[summary,fig] = benchmarkReplanning();
+```
+
+The [v1 summary](Results/Budapest_Benchmark_v1_Summary.csv) also includes the earlier brake-or-divert policy. Its outcomes matched recovery with uninterrupted updates. See the [development notes](DEVELOPMENT_STATUS.md#budapest-replanning-benchmark-v1) for the timing definitions and independent 1 ms checks.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.

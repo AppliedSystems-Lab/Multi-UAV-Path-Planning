@@ -39,17 +39,8 @@ for i = 1:numel(logs)
     [x,v] = statesAt(old,knots);
     [y,w] = statesAt(new,knots);
     assert(max(abs([x-y v-w]),[],"all")<1e-8)
-    actual = evaluateWindTrial(after,t.Seed(i),ReferenceDurations=log.ReferenceDurations_s, ...
-        SampleStep=0.001);
-    valid = actual.Time>=log.Truth(1).StartTime;
-    times = actual.Time(valid);
-    starts = [log.Truth.StartTime];
-    segment = discretize(times,[starts Inf]);
-    positions = vertcat(log.Truth.Position);
-    velocities = vertcat(log.Truth.Velocity);
-    obstacle = positions(segment,:)+(times-reshape(starts(segment),[],1)).*velocities(segment,:);
-    distances = cellfun(@(p) min(vecnorm(p(valid,:)-obstacle,2,2)),actual.Combined.Positions);
-    assert(abs(min(distances)-t.ResponseMin_m(i))<0.005)
+    [gap,peer] = denseFlightMinima(after,t.Seed(i),log.ReferenceDurations_s,log.Truth);
+    assert(abs(gap-t.ResponseMin_m(i))<0.005 && abs(peer-t.ResponseFleetMin_m(i))<0.005)
 end
 if base==30000
     missed = t(t.Trial==43,:);

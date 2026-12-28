@@ -1,9 +1,10 @@
-function [summary,logs] = replayObstacleTrial(trials,options)
+function [summary,logs,context] = replayObstacleTrial(trials,options)
 %REPLAYOBSTACLETRIAL Recompute selected Budapest encounters without graphics.
 % [t,log] = replayObstacleTrial(43,SeedBase=30000)
 % [t,logs] = replayObstacleTrial([5 43])  % primary late and exhausted cases
 % [t,log] = replayObstacleTrial(43,SeedBase=30000,Respond=true)
 % [t,log] = replayObstacleTrial(1,Recover=true,Outage=[0 5])
+% The optional context lets a benchmark reuse the same validated map.
 arguments
     trials (1,:) double {mustBeNonempty,mustBePositive,mustBeInteger,mustBeFinite}
     options.SeedBase (1,1) double {mustBeNonnegative,mustBeInteger,mustBeFinite} = 20000
@@ -48,15 +49,19 @@ tracking.Trials = cases;
 dynamic = dynamicObstacleExperiment(tracking,space,0.5);
 [study,logs] = uncertainObstacleExperiment(tracking,dynamic,space,0.5,SeedBase=options.SeedBase);
 summary = study.Trials;
-if options.Respond || options.Recover
+if options.Respond || options.Recover || nargout>2
     sv = validatorOccupancyMap3D(space,Map=tracking.Map,ValidationDistance=0.5);
     results = cell(height(summary),1);
 end
-if options.Recover
+if options.Recover || nargout>2
     recovery = cell(height(summary),1);
     if isempty(options.Sites)
         options.Sites = routes{1}(end-1:-1:end-2,:);
     end
+end
+if nargout>2
+    context = struct("Validator",sv,"Threshold",tracking.Fleet.Threshold, ...
+        "Margin",tracking.Margin,"Options",options);
 end
 summary.Departure_s = nan(height(summary),1);
 summary.NextChange_s = nan(height(summary),1);
@@ -92,7 +97,7 @@ for i = 1:numel(logs)
             summary.PredictedLead_s(i) = events.Lead_s(first);
         end
     end
-    if options.Respond || options.Recover
+    if options.Respond || options.Recover || nargout>2
         logs(i).ReferenceDurations_s = cases.ReferenceDurations_s(i,:);
     end
     if options.Respond
@@ -141,44 +146,4 @@ row = table(response.Action,response.Reason,response.Planning_s,response.Budget_
     VariableNames=["ResponseAction","ResponseReason","Planning_s","Budget_s", ...
     "Command_s","Stop_s","PredictedMin_m","ResponseMin_m","ResponseClosest_s", ...
     "ResponseFleetMin_m","ResponseMapInvalid","ResponseFinish_s","ResponseResolved","ResponsePassed"]);
-end
-
-function [row,plan] = scoreRecovery(log,baseline,sv,threshold,margin,options)
-if baseline.UpdatedResolved
-    plan = recoverFinalLeg(log.Flight,1,log.Reports,baseline.LastDecision_s,sv,threshold,margin, ...
-        Outage=options.Outage,MaxAge=options.MaxAge,MaxWait=options.MaxWait,Sites=options.Sites);
-else
-    % A failed dispatch has no approved flight on which to start recovery.
-    plan = struct("Outcome","unresolved","Trigger","dispatch","Reason",baseline.UpdatedAction, ...
-        "Flight",log.Flight,"Wait_s",0,"Dropped",0,"History",table(),"Reports",log.Reports,"Response",[]);
-end
-minimum = NaN;
-peer = NaN;
-invalid = NaN;
-finish = NaN;
-if plan.Outcome~="unresolved"
-    [minimum,~,peer,invalid] = scoreFlight(plan.Flight,baseline.Seed, ...
-        log.ReferenceDurations_s,log.Truth,sv);
-    finish = max(plan.Flight.ArrivalTimes);
-    if minimum<threshold || peer<threshold || invalid
-        plan.Outcome = "unresolved";
-        plan.Reason = "replay violation";
-        plan.History.State(end) = "unresolved";
-    end
-end
-row = table(plan.Trigger,plan.Outcome,plan.Reason,plan.Dropped,plan.Wait_s, ...
-    minimum,peer,double(invalid),finish,plan.Outcome=="delivered", ...
-    VariableNames=["RecoveryTrigger","RecoveryOutcome","RecoveryReason","DroppedReports", ...
-    "RecoveryWait_s","RecoveryMin_m","RecoveryFleetMin_m","RecoveryMapInvalid", ...
-    "RecoveryFinish_s","RecoveryPassed"]);
-end
-
-function [minimum,closest,peer,invalid] = scoreFlight(flight,seed,durations,truth,sv)
-[actual,errors] = evaluateWindTrial(flight,seed,ReferenceDurations=durations);
-encounter = movingSeparation(flight,truth,errors);
-minimum = encounter.Minimum;
-closest = encounter.Time;
-peer = actual.Combined.Minimum;
-xyz = vertcat(actual.Combined.Positions{:});
-invalid = ~all(isStateValid(sv,[xyz repmat([1 0 0 0],size(xyz,1),1)]));
 end

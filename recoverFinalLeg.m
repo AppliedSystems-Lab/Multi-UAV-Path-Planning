@@ -34,6 +34,8 @@ history = table('Size',[0 4],'VariableTypes',["double","string","double","double
 plan = struct("Flight",flight,"Outcome","unresolved","Reason","", ...
     "Trigger","none","Wait_s",0,"Dropped",nnz(lost),"Reports",reports, ...
     "History",history,"Response",[]);
+plan.Timing = table('Size',[0 4],'VariableTypes',["double","string","double","double"], ...
+    'VariableNames',["Trigger_s","Stage","Planning_s","Budget_s"]);
 record(decision,"committed")
 if ~any(reports.Received_s<=decision)
     finish(decision,"unresolved","no usable observation")
@@ -46,6 +48,9 @@ expiry = firstExpiry(reports,decision,options.MaxAge);
 events = monitorFinalLeg(flight,k,reports(reports.Received_s<expiry,:),decision,threshold,margin);
 response = respondToAlert(flight,k,reports,events,sv,threshold,margin);
 plan.Response = response;
+if isfinite(response.Alert_s)
+    plan.Timing(end+1,:) = {response.Alert_s,"alert",response.Planning_s,response.Budget_s};
+end
 if ~response.Resolved
     trigger = response.Alert_s;
     plan.Trigger = "blocked";
@@ -70,6 +75,7 @@ else
     record(trigger,"stale")
 end
 
+stopTimer = tic;
 p = flight.Profiles(k);
 command = trigger+delay;
 if command>=flight.ArrivalTimes(k)
@@ -85,7 +91,16 @@ if norm(stop-p.Position(end,:))<1e-8
 end
 held = candidate(stop,0);
 ready = held.ArrivalTimes(k);
-if ~corridorClear([x;stop],sv,margin) || ~clearUntil(held,trigger,ready)
+canStop = corridorClear([x;stop],sv,margin) && clearUntil(held,trigger,ready);
+% A blocked alert and its fallback share the same command deadline.
+elapsedStop = toc(stopTimer);
+if plan.Trigger=="blocked"
+    elapsedStop = elapsedStop+response.Planning_s;
+end
+if missed(trigger,"stop",elapsedStop)
+    return
+end
+if ~canStop
     finish(trigger,"unresolved","unsafe stop")
     return
 end
@@ -97,15 +112,21 @@ plan.Flight = held;
 % Keep the remaining waypoints of a previously approved bypass.
 waypoints = p.WaypointArrival(p.WaypointArrival>ready+1e-8);
 delivery = [stop;statesAt(p,waypoints)];
-deliveryOpen = corridorClear(delivery,sv,margin);
 deadline = ready+options.MaxWait;
 for now = ready:delay:deadline
+    reviewTimer = tic;
+    if now==ready
+        deliveryOpen = corridorClear(delivery,sv,margin);
+    end
     plan.Wait_s = now-ready;
     last = find(reports.Received_s<=now,1,"last");
     fresh = now-reports.Sample_s(last)<options.MaxAge;
     if fresh && deliveryOpen
         resumed = candidate(delivery,plan.Wait_s+delay);
         if clearUntil(resumed,now,max(resumed.ArrivalTimes))
+            if missed(now,"resume",toc(reviewTimer))
+                return
+            end
             record(now,"resume")
             plan.Flight = resumed;
             nextExpiry = firstExpiry(reports,now,options.MaxAge);
@@ -119,6 +140,9 @@ for now = ready:delay:deadline
     end
     if now>=deadline || ~clearUntil(held,now,now+delay)
         break
+    end
+    if missed(now,"hold",toc(reviewTimer))
+        return
     end
 end
 % Sites are in priority order. A stale estimate can screen an abort,
@@ -137,13 +161,26 @@ for j = 1:size(options.Sites,1)
     end
     abort = candidate(route,plan.Wait_s+delay);
     if clearUntil(abort,now,max(abort.ArrivalTimes))
+        if missed(now,"divert",toc(reviewTimer))
+            return
+        end
         plan.Flight = abort;
         record(now,"divert")
         finish(abort.ArrivalTimes(k),"aborted","fallback site "+j)
         return
     end
 end
-finish(now,"unresolved","no feasible fallback")
+if ~missed(now,"divert",toc(reviewTimer))
+    finish(now,"unresolved","no feasible fallback")
+end
+
+    function late = missed(time,stage,seconds)
+        plan.Timing(end+1,:) = {time,stage,seconds,delay};
+        late = seconds>=delay;
+        if late
+            finish(time,"unresolved","deadline missed")
+        end
+    end
 
     function f = candidate(route,wait)
         profiles = flight.Profiles;

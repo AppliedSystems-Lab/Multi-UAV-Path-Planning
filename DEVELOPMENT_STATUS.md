@@ -16,11 +16,72 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 original warnings, 32 with extra scans, zero after route adjustment | Synthetic wind and no actuator limits | Test offset controller saturation |
 | Tracking-aware obstacle avoidance | Yes | Static route adjustment and conservative map fusion | All revised legs cleared the 4 m margin | Fixed endpoints and bounded waypoint search | Try additional delivery locations |
 | Moving obstacle | Yes | Event-triggered holds and detours | 100 matched straight crossings, 63 holds and 37 detours | Single crossing location | Vary the encounter geometry |
-| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | The monitor alone cannot intervene | Compare policies under the same disturbances |
-| In-flight braking and diversion | Experimental | Optional response to the first warning | 81/100 and 84/100 passed | Four unresolved warnings on previously successful flights | Benchmark the recovery policy against these runs |
-| Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 30 selected cases, including temporary loss, permanent loss and a blocked fallback | One recovery attempt, no landing or battery model | Run both 100-trial sets and a fresh set |
+| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82, 86 and 82 passes per 100 | 40 first reports arrived too late across the three sets | Explore earlier detection |
+| In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
+| Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 78 tests pass, including nine recovery tests | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 81 tests pass, including three benchmark checks | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Budapest replanning benchmark v1
+
+`[summary,fig] = benchmarkReplanning()` regenerates only the
+`Budapest_Benchmark_v1_*` outputs. The three trial CSVs each contain four
+rows per flight. The summary has one row per set and policy. All sets use
+flight and wind seeds 10001–10100. Obstacle and measurement seeds are
+20001–20100 (primary), 30001–30100 (validation) and 40001–40100 (fresh).
+The fresh set changes obstacle and sensor draws on the same routes. The
+benchmark checks the original two monitor runs against their saved seeds,
+actions, outcomes, finish times and both continuous minima.
+
+| Set | Policy | Delivered | Aborted | Unresolved | Below 10 m | Common deliveries | Mean finish change | Slowest decision |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Primary | Monitor | 82 | 0 | 18 | 0 | 82 | — | — |
+| Primary | Response | 81 | 0 | 19 | 0 | 81 | +0.15 s | 70.57 ms |
+| Primary | Recovery | 81 | 0 | 19 | 0 | 81 | +0.15 s | 25.09 ms |
+| Primary | Outage | 77 | 4 | 19 | 0 | 77 | +4.62 s | 14.83 ms |
+| Validation | Monitor | 86 | 0 | 13 | 1 | 86 | — | — |
+| Validation | Response | 84 | 0 | 16 | 0 | 83 | +0.20 s | 31.55 ms |
+| Validation | Recovery | 84 | 0 | 16 | 0 | 83 | +0.20 s | 24.68 ms |
+| Validation | Outage | 80 | 7 | 13 | 0 | 80 | +4.56 s | 6.18 ms |
+| Fresh | Monitor | 82 | 0 | 18 | 0 | 82 | — | — |
+| Fresh | Response | 82 | 0 | 18 | 0 | 82 | +0.19 s | 27.54 ms |
+| Fresh | Recovery | 82 | 0 | 18 | 0 | 82 | +0.19 s | 26.23 ms |
+| Fresh | Outage | 79 | 3 | 18 | 0 | 79 | +4.70 s | 6.79 ms |
+
+Monitor keeps the approved plan. Response reacts once to a warning.
+Recovery can also hold, resume or abort. Outage runs recovery with
+`Outage=[0 5]` after commitment. Its comparison with Monitor includes
+both the outage and the policy change. If dispatch failed, all policies
+keep that failure. Abort means a controlled hover at a fallback site.
+Unresolved paths have no scored finish time, clearance or map result.
+The earlier studies retain diagnostic distances for these cases.
+
+Finish changes pair the last arrival of the fleet by trial, flight seed and
+obstacle seed, using only deliveries successful under both policies.
+Validation 43 went from a 9.63 m violation to a 12.32 m pass, so its
+2.30 s increase appears in the plot of accepted maneuvers and is excluded
+from the 83 paired deliveries. The 14 other accepted maneuvers also
+improved clearance. Primary 32 and validation 52, 63 and 73 became
+unresolved because the stop check failed with 0.96–1.79 s of predicted
+warning. In the outage run, validation 43 aborted and primary 11 had no
+feasible fallback.
+
+On scored paths, the 1 ms check computes obstacle and inter-UAV distances
+directly from sampled positions, reusing identical motion profiles within
+a trial. The maximum difference from the continuous minima was below
+0.0004 m, and every 10 m classification agreed. Map checks sample the
+flown paths at 0.01 s. No scored path produced a map violation.
+
+`Reaction_s` is simulated time from trigger to command or the start of
+a hold after completing a turn. The median for interventions was 0.50 s
+in every set. The longest outage reaction was 2.02 s. `Planning_s` is
+local wall time for the slowest in-flight decision per trial. A blocked
+alert and its stop check share one budget. Hold reviews have separate
+budgets. The slowest decision was the primary trial 16 response at
+70.57 ms against 500 ms. No computation deadline expired. These timings
+exclude initial scheduling, sensor delivery, monitor playback and scoring.
+They depend on machine load. Late first reports are a separate failure
+mode and are included in unresolved counts for every policy.
 
 ## Recovery after a lost report stream or blocked crossing
 
