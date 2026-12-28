@@ -6,6 +6,33 @@ I started this project with the [MathWorks multi-UAV path planning challenge](ht
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
+## Three drones on a 30-minute shift
+
+The last order came in at 29 minutes and 41 seconds. All three drones were back at their pads by then, but none had enough charge to fly another round trip and keep 24 Wh in reserve. Each drone had already delivered three parcels.
+
+![Budapest shift showing each aircraft's deliveries and returns, three unserved orders and continuous separation](Results/figures/Budapest_Delivery_Shift.png)
+
+Of the **12 requests**, the fleet delivered seven on time and two late. Battery limits left three unserved. That's 58.3% on time across all requests, or 77.8% of the nine deliveries. No orders expired or remained in the queue or in flight at the end.
+
+| Aircraft | Deliveries | Time busy | Charge left |
+|---|---:|---:|---:|
+| UAV 1 | 3 | 32.9% | 32.93 Wh |
+| UAV 2 | 3 | 31.9% | 35.73 Wh |
+| UAV 3 | 3 | 29.7% | 42.55 Wh |
+
+Orders that launched waited **37.96 seconds** on average. Fleet utilization was **31.5%**, including service and return flights. The closest two aircraft came to each other was **20.90 m**. The planner requires 18 m, which allows 4 m of tracking error per aircraft around the 10 m minimum.
+
+The dispatcher considers urgent orders first, then earlier deadlines, arrival times and request IDs. It picks the idle aircraft that can complete the drop-off soonest while clearing the map, the other aircraft and the battery check. The lower UAV number wins an exact tie. Each aircraft stays booked until it lands.
+
+```matlab
+[shift,fig] = verifyDeliveryShift();
+disp(shift.Summary)
+disp(shift.Aircraft)
+disp(shift.Orders)
+```
+
+The [order log](Results/Budapest_Shift_Orders.csv), [aircraft log](Results/Budapest_Shift_Aircraft.csv) and [dispatch decisions](Results/Budapest_Shift_Attempts.csv) come from seed 42. These are simulated flights with no recharging. The [shift checks](DEVELOPMENT_STATUS.md#three-uav-delivery-shift) include three more workloads and the rules for counting late and unfinished orders.
+
 ## When orders arrive during a shift
 
 Two parcels come in at 45 seconds. Half a minute later, an urgent order arrives with an earlier deadline than either of them. I wanted to be able to replay that decision with different queue rules while keeping the urgent order hidden until it arrives.
@@ -28,7 +55,7 @@ disp(release(75))   % BUD-004, urgent and due at 255 s
 
 The simulation clock calls `release` and passes only the new rows to the dispatcher. Calling it again at the same time returns an empty table. Create a fresh stream to replay the orders.
 
-For the [30-minute shift](Results/Budapest_Requests_Seed42.csv), use `budapestDeliveryRequests(scenario,Seed=42)`. Run `[example,fig] = verifyDeliveryRequests()` to compare arrival order with earliest deadline first and reproduce the plot. Both rules saw the same requests. All six routes between the [five pads](Results/Budapest_Request_Sites.csv) passed separate round-trip checks at 2 kg. Assigning those orders to three aircraft is the next experiment.
+For the [30-minute shift](Results/Budapest_Requests_Seed42.csv), use `budapestDeliveryRequests(scenario,Seed=42)`. Run `[example,fig] = verifyDeliveryRequests()` to compare arrival order with earliest deadline first and reproduce the plot. Both rules saw the same requests. All six routes between the [five pads](Results/Budapest_Request_Sites.csv) passed separate round-trip checks at 2 kg.
 
 ## One parcel, from pickup to the flight home
 

@@ -34,6 +34,7 @@ tol = 16*eps(b.Capacity_Wh);
 checks = table('Size',[0 7],'VariableTypes',["string","double","double","double","double","logical","string"], ...
     'VariableNames',["Stage","Time_s","Available_Wh","Demand_Wh","Margin_Wh","Approved","Reason"]);
 plan = struct("Outcome","rejected","Reason","","Dispatched",false,"Delivered",false, ...
+    "Dropoff_s",NaN, ...
     "Initial_Wh",initial,"Reserve_Wh",reserve,"Remaining_Wh",initial,"ReserveViolation",false, ...
     "SiteIndex",0,"Checks",checks,"Motion",table(),"Trace",table());
 now = 0;
@@ -63,6 +64,7 @@ if ~check("dispatch",base.Energy.Used_Wh,"")
 end
 plan.Dispatched = true;
 if isempty(options.DetourEN_m)
+    plan.Dropoff_s = base.Events.Time_s(base.Events.Event=="dropoff");
     finish(base.Motion,"delivered","round trip complete")
     return
 end
@@ -103,6 +105,7 @@ if measured
         return
     end
 end
+plan.Dropoff_s = revised.Events.Time_s(revised.Events.Event=="dropoff");
 finish(m,"delivered","detour complete")
 
     function ok = check(stage,demand,reason)
@@ -155,7 +158,8 @@ end
 
 function blocked = isBlocked(err)
 blocked = ismember(string(err.identifier),["UAV:Tracking:NoRoute","UAV:Tracking:Route", ...
-    "UAV:Delivery:Site","UAV:PathValidation:InvalidMotion","UAV:PathValidation:InvalidState"]);
+    "UAV:Delivery:Site","UAV:Delivery:Altitude","UAV:Delivery:Route", ...
+    "UAV:PathValidation:InvalidMotion","UAV:PathValidation:InvalidState"]);
 end
 
 function tail = landingProfile(m,i,site,sv,settings)

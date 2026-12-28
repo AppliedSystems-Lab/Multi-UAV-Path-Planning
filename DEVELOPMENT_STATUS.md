@@ -7,10 +7,11 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 |---|---|---|---|---|---|
 | Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
-| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Reuse the mission for fleet assignments |
-| Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Fleet assignment | Run the three-aircraft shift |
+| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Model turnaround after landing |
+| Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
+| Three-UAV delivery shift | Yes | Continuous separation and reserve checks | Four 12-order shifts, nine deliveries in each | Recharging and turnaround delays | Model shared charger access |
 | Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration | Compare against measured battery use |
-| Dispatch and diversion | Yes | Reserve checks at stops | Nine Budapest cases including a deliberately low reading | Continuous monitoring between stops | Apply the checks to a queue of requests |
+| Dispatch and diversion | Yes | Reserve checks at stops | Nine Budapest cases including a deliberately low reading | Continuous monitoring between stops | Test disruptions during a fleet shift |
 | Interactive logistics demo | Yes | Unverified | Static analysis only | Manual check of the four map selections | Use `mission` for interactive flights |
 | LiDAR mapping | Yes | Yes | Both planners share an inflated map across sessions | Accuracy and self-return analysis | Compare scanned surfaces with the original meshes |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
@@ -24,7 +25,43 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 105 tests passed, including six request tests | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 113 tests passed, including eight shift tests | Timing varies on a cold start | Track first-run braking time separately |
+
+## Three-UAV delivery shift
+
+The simulator releases orders at their arrival times. Within each batch of pending work, urgent orders come first. Earlier deadlines, arrival times and request IDs break ties in that order. For each request, the dispatcher checks every idle aircraft and selects the earliest feasible drop-off. Equal drop-off times favour the lower UAV number. A blocked order can wait while another launches.
+
+Each aircraft starts on its own surveyed pad with 120 Wh and must keep 24 Wh through landing. There is no charging or turnaround delay. The dispatcher checks the entire trip with `dispatchDelivery` before launch. It computes continuous closest approach against the other aircraft, including parked periods and both return flights. The planned minimum is 18 m, allowing 4 m drift on each side of the 10 m threshold. These runs use reference trajectories without wind or moving obstacles.
+
+The queue is reviewed at arrivals, landings and pending deadlines. A separation conflict adds a retry five seconds later. Each booking runs through landing. A waiting order expires at its deadline. A launched order can finish late. Permanent rejections, including insufficient energy once every aircraft has been checked, count as failed. Each candidate decision is in `shift.Attempts`. Invalid inputs retain their reason in `shift.Orders`.
+
+At the cutoff, an order awaiting drop-off in flight counts as active. A completed handoff counts as delivered even during the return. Unassigned and future orders count as pending. The order log includes predicted times for committed flights. Aircraft charge and busy time stop at the cutoff. Utilization divides time booked, including service and return, by available aircraft time. Mean wait covers arrival to launch for dispatched requests. The on-time rate uses all input orders as its denominator.
+
+| Seed | Delivered | Expired | Failed | Pending | Active | On time / 12 | Mean wait (s) | Utilization | Closest pair (m) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 42 | 9 | 0 | 3 | 0 | 0 | 7 | 37.96 | 31.5% | 20.90 |
+| 43 | 9 | 0 | 3 | 0 | 0 | 9 | 41.62 | 31.6% | 18.26 |
+| 44 | 9 | 1 | 2 | 0 | 0 | 9 | 87.52 | 31.9% | 18.74 |
+| 45 | 9 | 0 | 3 | 0 | 0 | 9 | 72.32 | 31.3% | 18.91 |
+
+Reversing the input rows reproduced the entire seed 42 result. Each UAV completed three deliveries. No flight in these four workloads overlapped another booking on the same UAV, breached the planned separation or consumed the reserve. The three unserved seed 42 requests were BUD-008, BUD-011 and BUD-012. Two urgent orders, BUD-009 and BUD-010, missed their deadlines by 59.41 s and 1.90 s.
+
+```matlab
+assertSuccess(runtests("tests"))
+[shift,fig] = verifyDeliveryShift();  % omit fig for a headless run
+writetable(shift.Orders,"Results/Budapest_Shift_Orders.csv")
+writetable(shift.Aircraft,"Results/Budapest_Shift_Aircraft.csv")
+writetable(shift.Attempts,"Results/Budapest_Shift_Attempts.csv")
+exportgraphics(fig,"Results/figures/Budapest_Delivery_Shift.png",Resolution=130)
+
+[s,sv] = budapestDeliveryScenario();
+for seed = 43:45
+    [requests,sites] = budapestDeliveryRequests(s,Seed=seed);
+    trial = runDeliveryShift(s,sv,requests,sites,shift.Aircraft.Home_m);
+    disp(trial.Summary)
+    disp(trial.Separation)
+end
+```
 
 ## Budapest delivery requests
 
@@ -36,7 +73,7 @@ The fixed workload has five orders, including two arrivals at 45 s and an urgent
 
 The simulator owns the clock and the complete workload. Each call to `release(t)` returns only arrivals since the previous call, including ties at `t` in request ID order. The returned rows include `Pickup_m` and `Destination_m` for the mission planner. Dispatch receives those rows and retains pending work between calls. Time cannot run backwards.
 
-`verifyDeliveryRequests` replays each workload twice at 120 s intervals. It checks the arrivals at every tick against the original rows before ranking each batch by arrival or deadline. The rankings differed and the inputs matched. Separate tests check that changing a future payload cannot affect earlier releases and that generation leaves MATLAB's global random stream unchanged. All six pickup and destination combinations completed separate 2 kg round trips with the default reserve. This check covers individual route feasibility. Fleet separation, waiting times and on-time delivery rates require the fleet experiment.
+`verifyDeliveryRequests` replays each workload twice at 120 s intervals. It checks the arrivals at every tick against the original rows before ranking each batch by arrival or deadline. The rankings differed and the inputs matched. Separate tests check that changing a future payload cannot affect earlier releases and that generation leaves MATLAB's global random stream unchanged. All six pickup and destination combinations completed separate 2 kg round trips with the default reserve.
 
 ```matlab
 assertSuccess(runtests("tests"))

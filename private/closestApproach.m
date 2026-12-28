@@ -3,6 +3,10 @@ function [minimum,time] = closestApproach(knots,x,v,a)
 % stationary points of ||r + b*u + c*u^2||^2 from its cubic derivative.
 [minimum,idx] = min(vecnorm(x,2,2));
 time = knots(idx);
+if isscalar(knots)
+    % A shift with no launches has just the initial parked positions.
+    return
+end
 dt = diff(knots);
 r = x(1:end-1,:);
 b = v(1:end-1,:).*dt;
