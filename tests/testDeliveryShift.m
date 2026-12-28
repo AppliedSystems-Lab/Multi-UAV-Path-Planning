@@ -134,3 +134,75 @@ verifyEqual(tc,run.Orders.Status,["failed";"delivered"]);
 verifyEqual(tc,run.Orders.Reason(1),"blocked route");
 verifyEqual(tc,run.Orders.Launch_s(2),0);
 end
+
+function testSharedPortAndTwoPortControl(tc)
+d = tc.TestData;
+% Both packs need 20 Wh. A 600 W port takes exactly 120 seconds.
+args = {d.s,d.sv,d.r([],:),d.sites,d.homes,'Initial_Wh',[100;100;120],'Duration_s',240};
+one = runDeliveryShift(args{:},Hubs=chargingHub("A",[2 1],1));
+two = runDeliveryShift(args{:},Hubs=chargingHub("A",[2 1],2));
+verifyEqual(tc,one.Charging.UAV,[1;2]);
+verifyEqual(tc,one.Charging.Start_s,[0;120]);
+verifyEqual(tc,one.Charging.End_s,[120;240]);
+verifyEqual(tc,one.Aircraft.Queue_s,[0;120;0]);
+verifyEqual(tc,two.Charging.Start_s,[0;0]);
+verifyEqual(tc,two.Charging.Port,[1;2]);
+verifyEqual(tc,two.Summary.Queue_s,0);
+verifyEqual(tc,one.Aircraft.Remaining_Wh,[120;120;120]);
+verifyEqual(tc,two.Aircraft.Remaining_Wh,one.Aircraft.Remaining_Wh);
+end
+
+function testStationOutageReschedulesDispatch(tc)
+d = tc.TestData;
+args = {d.s,d.sv,d.r,d.sites,d.homes,'Initial_Wh',[100;24;24],'Duration_s',190};
+normal = runDeliveryShift(args{:},Hubs=chargingHub("A",1,1));
+out = runDeliveryShift(args{:},Hubs=chargingHub("A",1,1,Outages_s=[60 120 0]));
+verifyEqual(tc,normal.Orders.Launch_s,120);
+verifyEqual(tc,out.Orders.Launch_s,180);
+verifyEqual(tc,out.Aircraft.Queue_s,[60;0;0]);
+verifyEqual(tc,out.Charging.Start_s,[0;120]);
+verifyEqual(tc,out.Charging.End_s,[60;180]);
+verifyEqual(tc,out.Charging.From_Wh,[100;110]);
+verifyEqual(tc,out.Charging.To_Wh,[110;120]);
+verifyEqual(tc,out.Orders.Status,"active");
+verifyEqual(tc,out.Aircraft.Remaining_Wh,[120-(800+9*700)/3600;24;24],AbsTol=1e-10);
+end
+
+function testPortFailureAndCompatibility(tc)
+d = tc.TestData;
+h = chargingHub("A",1:3,2,Power_W=[600 300],Compatible=logical([1 1;1 0;0 0]), ...
+    Outages_s=[30 120 1]);
+f = runDeliveryShift(d.s,d.sv,d.r([],:),d.sites,d.homes,Hubs=h, ...
+    Initial_Wh=[100;100;100],Duration_s=90);
+verifyEqual(tc,f.Charging.Port,[1;2]);
+verifyEqual(tc,f.Charging.UAV,[1;1]);
+verifyEqual(tc,f.Aircraft.Remaining_Wh,[110;100;100],AbsTol=1e-10);
+verifyEqual(tc,f.Aircraft.Queue_s,[0;90;0]);
+verifyEqual(tc,f.Aircraft.Added_Wh,[10;0;0],AbsTol=1e-10);
+end
+
+function testTurnaroundAndPartialChargeAtCutoff(tc)
+d = tc.TestData;
+trip = runDeliveryMission(d.s,d.sv);
+stop = trip.Duration_s+50;
+h = chargingHub("A",1,1,Power_W=360,Turnaround_s=30);
+f = runDeliveryShift(d.s,d.sv,d.r,d.sites,d.homes,Hubs=h,Duration_s=stop);
+verifyEqual(tc,f.Charging.Start_s,trip.Duration_s+30,AbsTol=1e-10);
+verifyEqual(tc,f.Charging.End_s,stop);
+verifyEqual(tc,f.Aircraft.Remaining_Wh(1),trip.Energy.Remaining_Wh+2,AbsTol=1e-10);
+verifyEqual(tc,f.Summary.Queue_s,0);
+verifyEqual(tc,f.Aircraft.Charging_s,[20;0;0],AbsTol=1e-10);
+end
+
+function testIndependentHubsAndInvalidConfigurations(tc)
+d = tc.TestData;
+args = {d.s,d.sv,d.r([],:),d.sites,d.homes,'Initial_Wh',[100;100;120],'Duration_s',60};
+hubs = [chargingHub("A",1,1),chargingHub("B",2,1,Power_W=300)];
+f = runDeliveryShift(args{:},Hubs=hubs);
+verifyEqual(tc,f.Charging.Hub,["A";"B"]);
+verifyEqual(tc,f.Aircraft.Remaining_Wh,[110;105;120]);
+verifyError(tc,@() runDeliveryShift(args{:},Hubs=[hubs chargingHub("C",1,1)]),"UAV:Shift:Hubs");
+verifyError(tc,@() runDeliveryShift(args{:},Hubs=chargingHub("A",4,1)),"UAV:Shift:Hubs");
+verifyError(tc,@() chargingHub("A",1,1,Outages_s=[30 20 1]),"UAV:Hub:Outage");
+verifyError(tc,@() chargingHub("A",1,2,Compatible=true),"UAV:Hub:Compatibility");
+end

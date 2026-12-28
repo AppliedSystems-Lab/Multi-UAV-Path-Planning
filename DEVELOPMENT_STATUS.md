@@ -7,9 +7,10 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 |---|---|---|---|---|---|
 | Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
-| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Model turnaround after landing |
+| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
-| Three-UAV delivery shift | Yes | Continuous separation and reserve checks | Four 12-order shifts, nine deliveries in each | Recharging and turnaround delays | Model shared charger access |
+| Three-UAV delivery shift | Yes | Continuous separation and reserve checks | Four 12-order shifts without charging, nine deliveries in each | Alternative dispatch policies | Compare urgent order handling during outages |
+| Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare dispatch policies with identical outages |
 | Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration | Compare against measured battery use |
 | Dispatch and diversion | Yes | Reserve checks at stops | Nine Budapest cases including a deliberately low reading | Continuous monitoring between stops | Test disruptions during a fleet shift |
 | Interactive logistics demo | Yes | Unverified | Static analysis only | Manual check of the four map selections | Use `mission` for interactive flights |
@@ -25,7 +26,48 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 113 tests passed, including eight shift tests | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 118 tests passed, including 13 shift tests | Timing varies on a cold start | Track first-run braking time separately |
+
+## Shared charging and turnaround
+
+The South hub serves all three mapped home pads. A port supplies power to one aircraft at its own pad, so the aircraft stay separated and no ground transfer is simulated. The example uses 120 Wh batteries, a 24 Wh flight reserve, 30 seconds of turnaround and a constant 600 W per port at the battery. These are simulation settings. The model omits charging losses, taper and idle power.
+
+```matlab
+[s,sv] = budapestDeliveryScenario();
+homes = [s.Depot_m;-10 -70 s.Depot_m(3);50 -70 s.Depot_m(3)];
+[orders,sites] = budapestDeliveryRequests(s,Seed=42);
+hub = chargingHub("South",1:3,1,Power_W=600,Turnaround_s=30,Outages_s=[850 1100 0]);
+shift = runDeliveryShift(s,sv,orders,sites,homes,Hubs=hub);
+disp(shift.Charging)
+disp(shift.Aircraft)
+```
+
+- Hub pad IDs index the rows of `homes`. Each pad can belong to one hub. Pass an array of hubs for independent queues. Omit `Hubs` to reproduce the original shift.
+- The third argument to `chargingHub` is the port count. `Power_W` accepts a single rate or a rate per port. Each row of the logical `Compatible` matrix represents a pad in the supplied order and each column represents a port. A pad with no compatible port can use only its existing charge.
+- After turnaround, the earliest ready aircraft takes the first free compatible port. Lower pad IDs win ties. Aircraft with compatible ports charge to capacity before dispatch, including partially charged aircraft at shift start. The initial queue skips turnaround.
+- Each outage row is `[start_s end_s port]`. Port zero takes the entire station offline. The interval includes the start and excludes the end. An affected aircraft keeps its charge and original queue time. It can switch to a free compatible port. Unaffected sessions keep their ports.
+- The scheduler reviews pending orders at landing, turnaround completion, charge completion and outage boundaries. `shift.Energy` tracks signed power and battery energy through each flight and ground interval. `shift.Charging` records occupied intervals. The charge at the shift cutoff includes only elapsed time.
+
+In the two-aircraft control, both packs started at 100 Wh. At 600 W, each needed 120 seconds to reach 120 Wh. With one port the second aircraft waited 120 seconds. With two ports both started immediately. In a separate interruption test a 60-second outage delayed launch from 120 to 180 seconds.
+
+| Seed 42 case | UAV 1 queue (s) | UAV 2 queue (s) | UAV 3 queue (s) | Fleet queue (s) | Energy added (Wh) |
+|---|---:|---:|---:|---:|---:|
+| One port | 125.54 | 240.33 | 319.68 | 685.56 | 197.65 |
+| Two ports | 0 | 0 | 0 | 0 | 236.12 |
+| One port with outage | 401.68 | 374.19 | 433.31 | 1209.18 | 155.98 |
+
+`Queue_s` sums aircraft time waiting for a port, including interrupted service. It excludes turnaround and time receiving power. `MeanWait_s` measures order wait only for flights that launched. Five orders expired during the outage experiment, so its lower mean order wait reflects fewer launches. Each run ended with one order in flight and maintained at least 18.26 m separation.
+
+`verifyDepotCharging` checks continuous coverage of each aircraft's timeline, energy conservation, battery limits, exclusive port occupancy, outage intervals and dispatch decisions before the interruption. To reproduce the published files, run the following from the repository root.
+
+```matlab
+assertSuccess(runtests("tests"))
+[report,fig] = verifyDepotCharging();  % omit fig to run without graphics
+for name = ["Summary","Aircraft","Orders","Depot"]
+    writetable(report.(name),"Results/Budapest_Charging_"+name+".csv")
+end
+exportgraphics(fig,"Results/figures/Budapest_Depot_Charging.png",Resolution=130)
+```
 
 ## Three-UAV delivery shift
 

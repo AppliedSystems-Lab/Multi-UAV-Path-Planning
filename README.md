@@ -6,7 +6,31 @@ I started this project with the [MathWorks multi-UAV path planning challenge](ht
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
-## Three drones on a 30-minute shift
+## What happens when three drones share a charger?
+
+I ran the same 12 Budapest orders with one charging port, then two. With one port the drones spent a combined **11.43 minutes** waiting to plug in. The second port cleared the queue and the fleet delivered one more parcel within the 30-minute shift.
+
+![Budapest port occupancy and battery levels for three UAVs during a charging outage](Results/figures/Budapest_Depot_Charging.png)
+
+Each colour follows one drone. In the last run, the only port went offline from 14 minutes 10 seconds to 18 minutes 20 seconds. UAV 2 was partway through charging. Its battery stayed at 107.80 Wh until power returned, and both other drones joined the queue.
+
+| Charging setup | Delivered | On time | Expired | In flight at cutoff | Total charger wait |
+|---|---:|---:|---:|---:|---:|
+| One port | 8 | 5 | 3 | 1 | 11.43 min |
+| Two ports | 9 | 7 | 2 | 1 | 0 min |
+| One port with outage | 6 | 4 | 5 | 1 | 20.15 min |
+
+I assumed 30 seconds of turnaround after landing and a full recharge at 600 W before the next flight. Even with two ports, two orders expired while the aircraft were busy. The fleet matched the nine deliveries in the original run without charging and launched the final order with 19 seconds left in the shift.
+
+```matlab
+[report,fig] = verifyDepotCharging();
+disp(report.Summary)
+disp(report.Aircraft)
+```
+
+The [comparison](Results/Budapest_Charging_Summary.csv), [depot timeline](Results/Budapest_Charging_Depot.csv), [aircraft totals](Results/Budapest_Charging_Aircraft.csv) and [order log](Results/Budapest_Charging_Orders.csv) use the same synthetic shift. The [charging settings](DEVELOPMENT_STATUS.md#shared-charging-and-turnaround) let you change port compatibility, rates and outages.
+
+## Three drones on a 30-minute shift without charging
 
 The last order came in at 29 minutes and 41 seconds. All three drones were back at their pads by then, but none had enough charge to fly another round trip and keep 24 Wh in reserve. Each drone had already delivered three parcels.
 
