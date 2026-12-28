@@ -61,7 +61,34 @@ disp(trip.Energy.ByPhase)
 disp(trip.Energy.Trace)
 ```
 
-The [comparison CSV](Results/Budapest_Delivery_Energy.csv) includes distance and energy used after drop-off. The model reports a shortfall if demand exceeds capacity. Reserve checks and diversion decisions are the next step.
+The [comparison CSV](Results/Budapest_Delivery_Energy.csv) includes distance and energy used after drop-off. Use `runDeliveryMission` to estimate the full demand, even if the battery would run out. Use `dispatchDelivery` to decide whether to fly.
+
+## Can the drone still land with its reserve?
+
+I kept 24 Wh in reserve on the 120 Wh pack. The regular Budapest trip needed 30.95 Wh, so the drone could leave with just under 55 Wh. With 55.5 Wh on board, it could fly the original route. When a detour became necessary above pickup, the same battery came up 1.36 Wh short. The drone landed back at pickup with the parcel and 40.48 Wh left.
+
+With 60 Wh at launch, the drone could take the detour. I then changed the simulated battery reading at its first stop to see how much room it had to recover.
+
+![Budapest detour from 60 Wh showing the normal return, a diversion to pickup and two unresolved battery readings](Results/figures/Budapest_Delivery_Reserves.png)
+
+| Charge at the detour stop | Decision | Last charge |
+|---|---|---:|
+| Original estimate | Deliver and return to the depot | 27.14 Wh |
+| 34 Wh | Stop delivery and land at pickup with the parcel | 28.43 Wh |
+| 29 Wh | Neither pad is reachable while keeping the reserve | 29 Wh |
+| 23 Wh | Already below reserve, no feasible landing route | 23 Wh |
+
+The last two flights are unresolved. Their logs stop at the decision point. Only the 23 Wh reading counts as a reserve violation. The [nine test cases](Results/Budapest_Delivery_Reserves.csv) also cover an overweight parcel, low starting charge and the exact reserve boundary.
+
+```matlab
+[scenario,sv] = budapestDeliveryScenario();
+plan = dispatchDelivery(scenario,sv,Initial_Wh=60,Reserve_Wh=24, ...
+    DetourEN_m=[30 70],Measured_Wh=34);
+disp(plan.Checks)   % energy available, demand and margin at each decision
+[summary,fig] = verifyDeliveryReserves();
+```
+
+These are simulated readings at planned stops. The [reserve checks](DEVELOPMENT_STATUS.md#dispatch-and-diversion-reserves) use the surveyed map and the same assumed power values as the energy comparison.
 
 ## From a survey flight to a route
 

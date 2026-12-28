@@ -190,3 +190,99 @@ b = deliveryBattery();
 b.MaxPayload_kg = d.s.Payload_kg-0.01;
 verifyError(tc,@() runDeliveryMission(d.s,d.sv,Battery=b,InterruptAt_s=0),"UAV:Energy:Payload");
 end
+
+function testDispatchReserveBoundary(tc)
+d = tc.TestData;
+r = runDeliveryMission(d.s,d.sv);
+charge = r.Energy.Used_Wh+7;
+p = dispatchDelivery(d.s,d.sv,Initial_Wh=charge,Reserve_Wh=7);
+verifyEqual(tc,p.Outcome,"delivered");
+verifyTrue(tc,p.Dispatched && p.Delivered && ~p.ReserveViolation);
+verifyEqual(tc,p.Remaining_Wh,7,AbsTol=1e-10);
+verifyEqual(tc,p.Motion,r.Motion);
+verifyEqual(tc,p.Checks.Margin_Wh,0,AbsTol=1e-10);
+low = dispatchDelivery(d.s,d.sv,Initial_Wh=charge-1e-6,Reserve_Wh=7);
+verifyEqual(tc,low.Outcome,"deferred");
+verifyEqual(tc,low.Reason,"undercharged");
+verifyFalse(tc,low.Dispatched || low.ReserveViolation);
+verifyEmpty(tc,low.Motion);
+verifyEqual(tc,low.Remaining_Wh,charge-1e-6);
+% An extra second of loaded waiting breaks the boundary.
+wait = dispatchDelivery(d.s,d.sv,Initial_Wh=charge,Reserve_Wh=7,Hold_s=1);
+verifyEqual(tc,wait.Outcome,"deferred");
+end
+
+function testDispatchRejectsOverweightAndInvalidCharge(tc)
+d = tc.TestData;
+b = deliveryBattery();
+b.MaxPayload_kg = 1;
+p = dispatchDelivery(d.s,d.sv,Battery=b);
+verifyEqual(tc,p.Outcome,"rejected");
+verifyEqual(tc,p.Reason,"overweight");
+verifyFalse(tc,p.Dispatched || p.Delivered);
+verifyEmpty(tc,p.Trace);
+verifyError(tc,@() dispatchDelivery(d.s,d.sv,Initial_Wh=121),"UAV:Dispatch:Capacity");
+verifyError(tc,@() dispatchDelivery(d.s,d.sv,Measured_Wh=20),"UAV:Dispatch:Reading");
+end
+
+function testDiversionAtCruiseRetainsPayload(tc)
+d = tc.TestData;
+r = runDeliveryMission(d.s,d.sv);
+charge = r.Energy.Used_Wh+10;
+p = dispatchDelivery(d.s,d.sv,Initial_Wh=charge,Reserve_Wh=10,DetourEN_m=[8 16]);
+verifyEqual(tc,p.Outcome,"aborted");
+verifyFalse(tc,p.Delivered || p.ReserveViolation);
+verifyEqual(tc,p.Checks.Approved,[true;false;true]);
+verifyEqual(tc,p.Motion.PositionENU_m(end,:),d.s.Pickup_m);
+verifyEqual(tc,p.Motion.Payload_kg(end),d.s.Payload_kg);
+verifyEqual(tc,p.Motion.VelocityENU_mps(end,:),[0 0 0]);
+% Reversing from ascent to landing takes 3 s, then 7 s to descend 12 m.
+verifyEqual(tc,p.Checks.Demand_Wh(end),((530+140)*3+(420+140)*7)/3600,AbsTol=1e-10);
+verifyEqual(tc,p.Checks.Available_Wh(end)-p.Checks.Demand_Wh(end),p.Remaining_Wh,AbsTol=1e-10);
+end
+
+function testReadingAfterDetourAndFallbackPriority(tc)
+d = tc.TestData;
+via = [8 16];
+site = [via 10.5];
+% The first route is unmapped. The second costs too much. The third
+% requires only the turn and descent at the actual detour stop.
+p = dispatchDelivery(d.s,d.sv,DetourEN_m=via,Reserve_Wh=10,Measured_Wh=11.6, ...
+    Sites=[45 45 10.5;d.s.Pickup_m;site]);
+verifyEqual(tc,p.Outcome,"aborted");
+verifyEqual(tc,p.SiteIndex,3);
+verifyEqual(tc,p.Checks.Approved,[true;true;false;false;false;true]);
+verifyEqual(tc,p.Checks.Reason(4:5),["blocked landing route";"insufficient energy for reserve"]);
+verifyEqual(tc,p.Motion.PositionENU_m(end,:),site);
+verifyFalse(tc,p.ReserveViolation);
+r = runDeliveryMission(d.s,d.sv,ViaEN_m=via);
+before = r.Motion.Time_s<p.Checks.Time_s(3);
+verifyEqual(tc,p.Motion(1:nnz(before),:),r.Motion(before,:));
+verifyEqual(tc,p.Trace.Remaining_Wh(1:nnz(before)),r.Energy.Trace.Remaining_Wh(before));
+verifyEqual(tc,p.Trace.Remaining_Wh(nnz(before)+1),11.6,AbsTol=1e-10);
+verifyEqual(tc,p.Remaining_Wh,11.6-p.Checks.Demand_Wh(end),AbsTol=1e-10);
+end
+
+function testNoReachableSiteAndActualViolation(tc)
+d = tc.TestData;
+for reading = [11 9]
+    p = dispatchDelivery(d.s,d.sv,DetourEN_m=[8 16],Measured_Wh=reading,Reserve_Wh=10);
+    verifyEqual(tc,p.Outcome,"unresolved");
+    verifyEqual(tc,p.Reason,"no reachable fallback");
+    verifyEqual(tc,p.ReserveViolation,reading<10);
+    verifyFalse(tc,p.Delivered);
+    verifyEqual(tc,p.Motion.Phase(end),"unresolved");
+    verifyEqual(tc,p.Motion.PositionENU_m(end,:),[8 16 d.s.CruiseUp_m]);
+    verifyEqual(tc,p.Remaining_Wh,reading,AbsTol=1e-10);
+    verifyEqual(tc,p.SiteIndex,0);
+end
+end
+
+function testBlockedDetourAndNoAuthorizedPads(tc)
+d = tc.TestData;
+p = dispatchDelivery(d.s,d.sv,DetourEN_m=[1e6 0],Sites=zeros(0,3));
+verifyEqual(tc,p.Outcome,"unresolved");
+verifyEqual(tc,p.Checks.Reason(end),"blocked route");
+verifyFalse(tc,p.ReserveViolation);
+verifyEqual(tc,p.Motion.PositionENU_m(end,:),[d.s.Pickup_m(1:2) d.s.CruiseUp_m]);
+end

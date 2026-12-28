@@ -1,0 +1,10 @@
+Case,Initial_Wh,Reserve_Wh,Measured_Wh,Dispatched,Outcome,Reason,Remaining_Wh,ReserveViolation
+Round trip,120,24,NaN,1,delivered,round trip complete,89.0492220081631,0
+Exact boundary,54.9507779918369,24,NaN,1,delivered,round trip complete,24,0
+Undercharged,54.9407779918369,24,NaN,0,deferred,undercharged,54.9407779918369,0
+Overweight,120,24,NaN,0,rejected,overweight,120,0
+Detour refused,55.5,24,NaN,1,aborted,landed at fallback 1,40.4769612421654,0
+Detour completed,60,24,NaN,1,delivered,detour complete,27.1379478374337,0
+Low reading,60,24,34,1,aborted,landed at fallback 1,28.4291666666667,0
+No reachable pad,60,24,29,1,unresolved,no reachable fallback,29,0
+Reserve breach,60,24,23,1,unresolved,no reachable fallback,23,1

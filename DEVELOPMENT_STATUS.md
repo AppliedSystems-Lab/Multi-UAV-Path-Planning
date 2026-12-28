@@ -7,8 +7,9 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 |---|---|---|---|---|---|
 | Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
-| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Check energy reserves before dispatch |
-| Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration and reserve policy | Check feasibility after a diversion |
+| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Generate repeatable delivery requests |
+| Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration | Compare against measured battery use |
+| Dispatch and diversion | Yes | Reserve checks at stops | Nine Budapest cases including a deliberately low reading | Continuous monitoring between stops | Apply the checks to a queue of requests |
 | Interactive logistics demo | Yes | Unverified | Static analysis only | Manual check of the four map selections | Use `mission` for interactive flights |
 | LiDAR mapping | Yes | Yes | Both planners share an inflated map across sessions | Accuracy and self-return analysis | Compare scanned surfaces with the original meshes |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
@@ -22,7 +23,27 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 93 tests passed, including 12 delivery tests | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 99 tests passed, including 18 delivery tests | Timing varies on a cold start | Track first-run braking time separately |
+
+## Dispatch and diversion reserves
+
+`dispatchDelivery` starts with a full battery unless you set `Initial_Wh`. The default reserve is 20% of capacity, an adjustable simulation assumption. Set `Reserve_Wh` to specify another amount. A parcel over the payload limit is rejected. An assignment that needs more charge is deferred. Both outcomes leave the aircraft on the ground.
+
+At each decision, `plan.Checks.Margin_Wh` is available charge minus the remaining demand and reserve. Zero passes, allowing for floating point rounding. Dispatch includes both service stops, any `Hold_s` after pickup and the complete return. The exact starting threshold in this fixture is about 54.950778 Wh. The boundary test uses the unrounded estimate and repeats the check with 0.01 Wh less.
+
+When `DetourEN_m` is supplied, the original loaded leg becomes unavailable above pickup. At that stop the controller checks the replacement route with the energy already spent subtracted. An optional `Measured_Wh` at the first detour stop can reduce the estimated charge. The adjustment appears in `plan.Trace.Correction_Wh` from that time onward. A higher reading cannot add charge. The flight before the decision stays unchanged.
+
+If the delivery cannot continue, the controller tries the authorized ENU pads in `Sites` in order, by default pickup then depot. It uses the same corridor check as the outage experiment. It checks a direct flight at cruise height and vertical landing with the parcel aboard, including the turn from the incoming direction. Only a mapped route with enough energy qualifies. An abort ends at rest on a virtual pad. If no pad qualifies, the log ends at the decision with an unresolved outcome. This single-aircraft experiment has no continuous battery telemetry, moving traffic or emergency landing model.
+
+All 99 MATLAB tests passed. The nine targeted scenarios produced three completed deliveries, two controlled aborts, one deferral, one rejection and two unresolved flights. Only the injected 23 Wh reading fell below the 24 Wh reserve. A negative margin on a declined route does not count as a flown violation. The 30 separate outage replays in `verifyRecovery` also passed their assertions.
+
+```matlab
+assertSuccess(runtests("tests"))
+verifyRecovery();
+[summary,fig] = verifyDeliveryReserves();  % omit fig for a headless run
+writetable(summary,"Results/Budapest_Delivery_Reserves.csv")
+exportgraphics(fig,"Results/figures/Budapest_Delivery_Reserves.png",Resolution=130)
+```
 
 ## Delivery energy model
 

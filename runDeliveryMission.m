@@ -1,10 +1,11 @@
-function result = runDeliveryMission(s,validator,options)
+function [result,options] = runDeliveryMission(s,validator,options)
 %RUNDELIVERYMISSION Execute one mapped, stop-and-turn ENU round trip.
 % [s,sv] = budapestDeliveryScenario();
 % result = runDeliveryMission(s,sv,InterruptAt_s=60);
 % Events at the interruption time have completed. No future events are logged.
 % Hold_s adds a loaded hover after pickup. ViaEN_m adds [East North]
 % stops at cruise altitude on the loaded leg only. See deliveryBattery.
+% The second output gives dispatch the same motion and clearance settings.
 arguments
     s (1,1) struct
     validator (1,1) validatorOccupancyMap3D
@@ -44,6 +45,10 @@ via = [options.ViaEN_m repmat(s.CruiseUp_m,nVia,1)];
 route = [route(1:pick+1,:);via;route(pick+2:end,:)];
 drop = pick+3+nVia;
 % A zero adjustment budget forbids moving a pad or cruise waypoint.
+limits = validator.StateSpace.StateBounds(1:3,:);
+if any(via-options.Margin<limits(:,1)' | via+options.Margin>limits(:,2)',"all")
+    error("UAV:Tracking:NoRoute","A detour stop is outside the mapped corridor.")
+end
 trackingAwareRoute(route,validator,options.Margin,0);
 caps = repmat(options.CruiseSpeed,size(route,1)-1,1);
 caps(diff(route(:,3))~=0) = options.VerticalSpeed;
