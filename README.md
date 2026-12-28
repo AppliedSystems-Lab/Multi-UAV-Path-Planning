@@ -6,6 +6,35 @@ I started this project with the [MathWorks multi-UAV path planning challenge](ht
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
+## One parcel, from pickup to the flight home
+
+I wanted to know exactly when a delivery should count. In this Budapest run the drone arrived at the destination at 116.47 seconds. It still had the parcel on board. The handoff took another 15 seconds, so the delivery counted at **131.47 seconds**. The drone landed back at the depot at **206.72 seconds** after flying 639.53 m.
+
+![Budapest delivery route over the LiDAR map and altitude over time, with the loaded part of the flight in orange](Results/figures/Budapest_Delivery_Mission.png)
+
+The three pads are simulated points in surveyed free space, 12 m above the terrain height at the map origin. The direct return from the destination failed the 4 m tracking clearance check. The drone retraces its outbound route at cruise altitude, passing over the pickup site on the way home.
+
+Run the round trip from the repository root without clicking any points.
+
+```matlab
+[scenario,sv] = budapestDeliveryScenario();
+trip = runDeliveryMission(scenario,sv);
+disp(trip.Events)
+showDeliveryMission(trip,sv)   % optional figure
+```
+
+The [event log](Results/Budapest_Delivery_Events.csv) records the position and parcel state at each transition. Try stopping the simulation during the handoff or on the way home.
+
+```matlab
+during = runDeliveryMission(scenario,sv,InterruptAt_s=120);
+after = runDeliveryMission(scenario,sv,InterruptAt_s=160);
+% during.Delivered is false. after.Delivered is true.
+% Neither interrupted flight has completed the return and landing.
+verifyDeliveryMission();       % repeat the Budapest checks without graphics
+```
+
+The default trip collects 1.5 kg at a separate pickup site. To load before takeoff, use the pickup site as the depot by setting `scenario.Depot_m = scenario.Pickup_m` before running the mission. This keeps the flight on the surveyed route. Payload is tracked as cargo for now. It does not change flight performance or battery use.
+
 ## From a survey flight to a route
 
 The survey drone flies back and forth over the scene. MATLAB combines its LiDAR scans into a 3D occupancy map, expands the mapped obstacles by 3 m, then runs RRT* to find a route. The planner checks the waypoints and the segments between them against that map before playback.
@@ -306,7 +335,8 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 |---|---|
 | A single drone following a fixed route with LiDAR | `single_Uav_mission` |
 | One RRT* route from survey to playback | `Autonomous_Planner` |
-| Takeoff, delivery hover, return and landing | `mission` (click four points in open terrain) |
+| Repeatable pickup, delivery and return | `[scenario,sv] = budapestDeliveryScenario(); trip = runDeliveryMission(scenario,sv);` |
+| Interactive delivery hover, return and landing | `mission` (click four points in open terrain) |
 | Satellite visibility and multipath along a flight | `GNSS_Multipath_Effect` |
 
 ## Reusing the LiDAR survey
@@ -331,7 +361,7 @@ assertSuccess(results);
 
 ## Notes for changing the simulation
 
-The planners use **East, North, Up** coordinates in metres. The fixed single-drone mission uses **North, East, Down**. To plot one of its waypoints in the scene, convert it with `enu = [ned(2), ned(1), -ned(3)]`.
+The planners and `runDeliveryMission` use **East, North, Up** coordinates in metres. The older `single_Uav_mission` script uses **North, East, Down**. To plot one of its waypoints in the scene, convert it with `enu = [ned(2), ned(1), -ned(3)]`.
 
 The RRT* experiments check route geometry against a simulated map. The stop-and-turn model treats the drone as a point and reserves time to change its 3D travel direction while stationary. The wind experiment adds a tracking offset to that reference. It assumes the same scheduled arrival times and omits attitude dynamics and actuator limits. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
 

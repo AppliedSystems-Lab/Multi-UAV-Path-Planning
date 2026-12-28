@@ -1,3 +1,6 @@
+% Interactive four-click demo. For the repeatable pickup and return run:
+% [scenario,validator] = budapestDeliveryScenario();
+% trip = runDeliveryMission(scenario,validator);
 clear;
 clc;
 close all;

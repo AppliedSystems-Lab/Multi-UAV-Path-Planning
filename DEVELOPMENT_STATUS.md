@@ -7,7 +7,8 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 |---|---|---|---|---|---|
 | Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
-| Interactive logistics mission | Partial | Unverified | Static analysis only because four `ginput` selections are required | Reproducible route input and automated completion check | Accept saved waypoints as an optional input |
+| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Energy use and terrain contact | Estimate energy by flight phase and payload |
+| Interactive logistics demo | Yes | Unverified | Static analysis only | Manual check of the four map selections | Use `mission` for interactive flights |
 | LiDAR mapping | Yes | Yes | Both planners share an inflated map across sessions | Accuracy and self-return analysis | Compare scanned surfaces with the original meshes |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
 | GNSS experiment | Yes | Yes | Completed 160.00 s headlessly | Quantitative logged metrics and routing integration | Export visibility and multipath statistics |
@@ -20,7 +21,26 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 81 tests pass, including three benchmark checks | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 88 tests passed on rerun, including seven delivery tests | Timing varies on a cold start | Track first-run braking time separately |
+
+## Budapest pickup, delivery and return
+
+`verifyDeliveryMission` runs the same trip twice without graphics and compares both event logs and motion tables. The 639.53 m trip took 206.72 simulated seconds. Pickup finished at 60.46 s after 10 s of service. The parcel stayed on board for the full 15 s handoff and counted as delivered at 131.47 s. The drone then returned to the depot and stopped at the starting position.
+
+The fixture uses East, North and Up in metres. The three virtual pads sit 12 m above the reference terrain height and cruise is 40 m above that reference. Supply absolute map Up coordinates for all four heights. Landing means reaching the depot pad at zero speed. The model does not simulate ground contact.
+
+The default speed limits are 8 m/s horizontally and 2 m/s vertically. The drone accelerates at 2 m/s² and turns at stops at 60 degrees/s. Each row of `trip.Motion` gives the initial state, acceleration and payload for the interval up to the next row. `InterruptAt_s` ends the log after any events at that time, without simulating emergency braking. Checks 0.01 s before and after drop-off confirmed that only the second interruption counted as delivered. Neither counted as a completed round trip.
+
+To reproduce the published log and plot, run the following from the repository root.
+
+```matlab
+[trip,sv] = verifyDeliveryMission();
+writetable(trip.Events,"Results/Budapest_Delivery_Events.csv")
+fig = showDeliveryMission(trip,sv);
+exportgraphics(fig,"Results/figures/Budapest_Delivery_Mission.png",Resolution=130)
+```
+
+The first full test run took 697 ms to plan a braking response in `testBrakeAndResume`, exceeding its 500 ms deadline. A fresh MATLAB session passed the full suite and `verifyAlertResponse` with the same deadline.
 
 ## Budapest replanning benchmark v1
 
