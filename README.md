@@ -218,6 +218,33 @@ verifyAlertResponse           % check the miss, a diversion, a clear flight and 
 verifyAlertResponse(true)     % compare all 200 replays
 ```
 
+### What if the sensor stops sending updates?
+
+I added a recovery option for UAV 1 after it commits to the crossing. The drone checks the age of the latest measurement even when no new reports arrive. After 1.5 seconds without a fresh measurement, it checks whether it can brake and wait. A blocked route can trigger the same check.
+
+The drone waits up to four seconds for a fresh report and a clear route. If it cannot resume, it checks the preceding two surveyed waypoints in order. Reaching one ends the mission in a hover and counts as a **controlled abort**. If the drone cannot stop or reach either site with enough clearance, the encounter stays **unresolved**. Only a completed delivery can pass.
+
+```matlab
+[t,log] = replayObstacleTrial(1,Recover=true,Outage=[0 5]);
+disp(log.Recovery.History)
+lost = replayObstacleTrial(1,Recover=true,Outage=[0 Inf]);
+cases = verifyRecovery();
+```
+
+The outage starts and ends in seconds after the final crossing decision. In trial 1, the five-second outage began while UAV 1 was approaching its last stop. It waited three seconds there and resumed with a fresh measurement. With permanent signal loss it ended the mission at that waypoint.
+
+The [30 recovery cases](Results/Budapest_Recovery_Cases.csv) replay six selected flights under five conditions. They include a deliberately unreachable fallback and two flights that never received approval to cross. Those two stay unresolved in every run.
+
+| Sensor updates after the decision | Delivered | Controlled abort | Unresolved |
+|---|---:|---:|---:|
+| Uninterrupted | 3 | 0 | 3 |
+| Lost for five seconds | 3 | 1 | 2 |
+| Lost immediately and permanently | 0 | 4 | 2 |
+| Lost permanently after three seconds | 0 | 4 | 2 |
+| Lost immediately, only fallback outside the map | 0 | 0 | 6 |
+
+These are targeted checks. The drone can still estimate where the obstacle might go during an outage, but a change of direction could invalidate that estimate. The simulation checks the resulting flight against the actual obstacle track before accepting a delivery or abort.
+
 ## Run it in MATLAB
 
 I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.

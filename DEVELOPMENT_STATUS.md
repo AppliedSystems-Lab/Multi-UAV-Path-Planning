@@ -16,10 +16,59 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Wind and position tracking | Yes | Feedback simulation with matched disturbances | 33 original warnings, 32 with extra scans, zero after route adjustment | Synthetic wind and no actuator limits | Test offset controller saturation |
 | Tracking-aware obstacle avoidance | Yes | Static route adjustment and conservative map fusion | All revised legs cleared the 4 m margin | Fixed endpoints and bounded waypoint search | Try additional delivery locations |
 | Moving obstacle | Yes | Event-triggered holds and detours | 100 matched straight crossings, 63 holds and 37 detours | Single crossing location | Vary the encounter geometry |
-| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | Reports continue after first detection | Simulate sensor outages |
-| In-flight braking and diversion | Experimental | Optional response to the first warning | 81/100 and 84/100 passed | Four unresolved warnings on previously successful flights | Add recovery when the route is blocked or reports go stale |
+| Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82/100 passed, then 86/100 with fresh obstacle and sensor draws | The monitor alone cannot intervene | Compare policies under the same disturbances |
+| In-flight braking and diversion | Experimental | Optional response to the first warning | 81/100 and 84/100 passed | Four unresolved warnings on previously successful flights | Benchmark the recovery policy against these runs |
+| Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 30 selected cases, including temporary loss, permanent loss and a blocked fallback | One recovery attempt, no landing or battery model | Run both 100-trial sets and a fresh set |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 69 tests pass, including seven for in-flight responses | Automated full mission checks | Add a repeatable delivery mission input |
+| Automated tests | Partial | Yes | All 78 tests pass, including nine recovery tests | Automated full mission checks | Add a repeatable delivery mission input |
+
+## Recovery after a lost report stream or blocked crossing
+
+Run the selected Budapest cases and inspect the state transitions with
+
+```matlab
+cases = verifyRecovery();
+writetable(cases,"Results/Budapest_Recovery_Cases.csv")
+[row,log] = replayObstacleTrial(1,Recover=true,Outage=[3 Inf],MaxAge=1.5,MaxWait=4);
+disp(log.Recovery.History)
+```
+
+`Recover=true` includes the first-alert response. The original sensor log,
+monitor and baseline columns stay intact for comparison. The recovery
+policy uses `log.Recovery.Reports`. Setting `Respond=true` alongside it
+also evaluates the earlier response policy on uninterrupted reports.
+
+- `Outage=[start end]` drops receipts from start inclusive to end exclusive,
+  measured in seconds after the final decision. The default is no outage.
+  Receipts already available at commitment remain intact.
+- The timer uses sample age. A newer measurement arriving exactly when the
+  previous one expires gets priority. Expired and out-of-order measurements
+  cannot refresh the timer. The history records the latest usable sample
+  and its receipt time at each transition.
+- After a timeout or a blocked maneuver, the simulated command takes
+  0.5 s. The drone brakes or completes a turn already in progress. It
+  checks the map, the tracking corridor and continuous separation before
+  holding. It checks again every 0.5 s for up to `MaxWait` seconds.
+- Only fresh measurements can authorize resuming the delivery. If no
+  release is possible, the planner checks `Sites` in order. Supply one
+  East, North, Up position per row in metres. The defaults are the last
+  two interior waypoints, most recent first. A reachable site ends in a
+  hover. There is no touchdown simulation.
+- When reports are stale, the planner extrapolates the last known movement
+  for holding and abort checks. The forecast adds twice the combined
+  position and velocity uncertainty at predicted closest approach to
+  the 14 m clearance target. This heuristic cannot bound unseen turns.
+  The wind replay checks the actual track, map samples and peer separation.
+  A violation, a second loss after release or an unavailable fallback
+  leaves the case unresolved. Unflown outcomes have no measured minimum.
+
+For primary trial 1, signal loss three seconds after commitment triggered
+recovery at 70.35 s. The aircraft returned to the previous waypoint with
+26.82 m of obstacle clearance. The same flight with a five-second outage
+from commitment finished delivery 3.50 s later than the uninterrupted run.
+Primary trial 32 had an unsafe stop with uninterrupted reports. The earlier
+stop during the temporary outage allowed a fresh release on that replay.
+Trials 5 and 43 had no approved dispatch and never enter recovery.
 
 ## Braking and diversion after the last stop
 
