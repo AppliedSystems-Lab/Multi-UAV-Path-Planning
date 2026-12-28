@@ -7,7 +7,8 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 |---|---|---|---|---|---|
 | Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
-| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Energy use and terrain contact | Estimate energy by flight phase and payload |
+| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Check energy reserves before dispatch |
+| Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration and reserve policy | Check feasibility after a diversion |
 | Interactive logistics demo | Yes | Unverified | Static analysis only | Manual check of the four map selections | Use `mission` for interactive flights |
 | LiDAR mapping | Yes | Yes | Both planners share an inflated map across sessions | Accuracy and self-return analysis | Compare scanned surfaces with the original meshes |
 | Autonomous RRT* planner | Yes | Yes | Seeded full run completed; endpoints and all route segments now validated | Dynamic-feasibility checks and structured result output | Add curvature, speed, and acceleration feasibility checks |
@@ -21,7 +22,35 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 88 tests passed on rerun, including seven delivery tests | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 93 tests passed, including 12 delivery tests | Timing varies on a cold start | Track first-run braking time separately |
+
+## Delivery energy model
+
+Every value in `deliveryBattery.m` is an illustrative simulation assumption. The model starts with 120 Wh of usable energy and accepts parcels from 0 to 2 kg inclusive. The power values below represent the empty aircraft's electrical draw. Add 70 W per kg from the end of pickup service through the end of drop-off service. The motion profile stays fixed as mass changes.
+
+| Phase | Assumed power (W) | Interval |
+|---|---:|---|
+| Takeoff | 800 | Initial upward acceleration from the depot |
+| Climb | 700 | Remaining ascent from the depot and later ascents |
+| Cruise | 460 | Horizontal motion including speed changes |
+| Turn | 530 | Stationary changes of direction between legs |
+| Hover | 500 | Pickup service, extra holds and drop-off service |
+| Descent | 340 | Approaches to pickup and delivery |
+| Landing | 420 | Final descent to the depot |
+
+`estimateDeliveryEnergy(trip.Motion,pack)` integrates each interval as `(phase watts + payload kg * watts per kg) * seconds / 3600`. The final row has no duration. A constant 600 W for 60 s therefore costs 10 Wh. The automated test splits that minute at 12 s and starts with 8 Wh. It checks for 2 Wh used at the split, 0 Wh remaining at the end and a 2 Wh shortfall. `Used_Wh` includes the full demand even if the battery runs out. The mission continues for planning purposes. A completed trajectory alone does not establish battery feasibility.
+
+The four Budapest flights use the same pads and 4 m tracking margin. The empty flight keeps both service stops. Loading 1.5 kg adds 105 W for 71.01 s, or 2.07 Wh. `Hold_s=30` adds a 605 W hover immediately after pickup. `ViaEN_m=[30 70]` adds a stop at cruise altitude on the loaded leg. The return still passes above pickup. All four runs used 10.60 Wh between the end of drop-off and landing. Each comparison checks the phase totals, the return cost and the remaining energy trace.
+
+Run the following from the repository root to reproduce the tests and published results. Request only the first output of `compareDeliveryEnergy` to skip graphics.
+
+```matlab
+assertSuccess(runtests("tests"))
+verifyDeliveryMission()
+[summary,fig] = compareDeliveryEnergy();
+writetable(summary,"Results/Budapest_Delivery_Energy.csv")
+exportgraphics(fig,"Results/figures/Budapest_Delivery_Energy.png",Resolution=130)
+```
 
 ## Budapest pickup, delivery and return
 

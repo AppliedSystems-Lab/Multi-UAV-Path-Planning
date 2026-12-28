@@ -33,7 +33,35 @@ after = runDeliveryMission(scenario,sv,InterruptAt_s=160);
 verifyDeliveryMission();       % repeat the Budapest checks without graphics
 ```
 
-The default trip collects 1.5 kg at a separate pickup site. To load before takeoff, use the pickup site as the depot by setting `scenario.Depot_m = scenario.Pickup_m` before running the mission. This keeps the flight on the surveyed route. Payload is tracked as cargo for now. It does not change flight performance or battery use.
+The default trip collects 1.5 kg at a separate pickup site. To load before takeoff, use the pickup site as the depot by setting `scenario.Depot_m = scenario.Pickup_m` before running the mission. This keeps the flight on the surveyed route.
+
+## How much battery does the trip home take?
+
+The drone still needed **10.60 Wh** after handing over the parcel. That was about a third of the 30.95 Wh it used for the whole trip. Waiting mattered too. Hovering with the parcel for another 30 seconds cost 5.04 Wh, more than the 1.91 Wh needed to fly a 52 m detour.
+
+![Remaining battery energy during the Budapest round trip and extra energy for the parcel, hover and detour](Results/figures/Budapest_Delivery_Energy.png)
+
+The orange line marks the time the parcel was on board. I kept the route and service times the same for the empty and loaded runs. The hold and detour each change one part of the loaded flight. All four flights follow the same route home.
+
+| Budapest flight | Time (s) | Used (Wh) | Left at landing (Wh) |
+|---|---:|---:|---:|
+| Empty | 206.72 | 28.88 | 91.12 |
+| 1.5 kg parcel | 206.72 | 30.95 | 89.05 |
+| Parcel and 30 s hold | 236.72 | 35.99 | 84.01 |
+| Parcel and detour | 218.71 | 32.86 | 87.14 |
+
+These are simulation estimates. I assumed a full 120 Wh battery, a 2 kg payload limit and 70 W of extra power per kilogram carried. Payload affects power while the flight speeds stay fixed. The [power assumptions](DEVELOPMENT_STATUS.md#delivery-energy-model) are configurable and have yet to be calibrated against flight data.
+
+```matlab
+[summary,fig] = compareDeliveryEnergy();  % reproduce the four flights and plot
+[scenario,sv] = budapestDeliveryScenario();
+pack = deliveryBattery();
+trip = runDeliveryMission(scenario,sv,Battery=pack,Hold_s=30);
+disp(trip.Energy.ByPhase)
+disp(trip.Energy.Trace)
+```
+
+The [comparison CSV](Results/Budapest_Delivery_Energy.csv) includes distance and energy used after drop-off. The model reports a shortfall if demand exceeds capacity. Reserve checks and diversion decisions are the next step.
 
 ## From a survey flight to a route
 

@@ -118,3 +118,75 @@ verifyError(tc,@() runDeliveryMission(d.s,sv),"UAV:Tracking:NoRoute");
 setOccupancy(sv.Map,d.s.Destination_m,1);
 verifyError(tc,@() runDeliveryMission(d.s,sv),"UAV:Delivery:Site");
 end
+
+function testConstantPowerAndShortfall(tc)
+% 600 W for 60 s consumes 10 Wh, including the last 2 Wh beyond capacity.
+b = deliveryBattery();
+b.Capacity_Wh = 8;
+b.Power_W.cruise = 600;
+b.Power_W.hover = 600;
+b.Payload_W_per_kg = 0;
+m = table([0;12;60],["cruise";"hold";"landed"],[0;2;0], ...
+    VariableNames=["Time_s","Phase","Payload_kg"]);
+e = estimateDeliveryEnergy(m,b);
+verifyEqual(tc,e.Trace.Used_Wh,[0;2;10],AbsTol=1e-12);
+verifyEqual(tc,e.Trace.Remaining_Wh,[8;6;0],AbsTol=1e-12);
+verifyEqual(tc,e.Shortfall_Wh,2,AbsTol=1e-12);
+m.Phase(1) = "unknown";
+verifyError(tc,@() estimateDeliveryEnergy(m,b),"UAV:Energy:Phase");
+end
+
+function testEnergyPhasesAndTransfers(tc)
+d = tc.TestData;
+b = deliveryBattery();
+b.Payload_W_per_kg = 50;
+r = runDeliveryMission(d.s,d.sv,Battery=b);
+e = r.Energy;
+verifyEqual(tc,e.Trace.Time_s,r.Motion.Time_s);
+verifyEqual(tc,sum(e.ByPhase.Duration_s),r.Duration_s,AbsTol=1e-10);
+verifyEqual(tc,sum(e.ByPhase.Used_Wh),e.Used_Wh,AbsTol=1e-10);
+verifyGreaterThan(tc,min(e.ByPhase.Used_Wh),0);
+verifyEqual(tc,e.Remaining_Wh,b.Capacity_Wh-e.Used_Wh,AbsTol=1e-10);
+verifyEqual(tc,e.Trace.Power_W(1),b.Power_W.takeoff);
+verifyEqual(tc,e.Trace.Power_W(end-1),b.Power_W.landing);
+verifyEqual(tc,e.Trace.Power_W(r.Motion.Phase=="pickup"),b.Power_W.hover);
+verifyEqual(tc,e.Trace.Power_W(r.Motion.Phase=="dropoff"),b.Power_W.hover+100);
+d.s.Payload_kg = 0;
+empty = runDeliveryMission(d.s,d.sv,Battery=b);
+loaded = r.Events.Time_s(r.Events.Event=="pickup");
+delivered = r.Events.Time_s(r.Events.Event=="dropoff");
+verifyEqual(tc,e.Used_Wh-empty.Energy.Used_Wh,100*(delivered-loaded)/3600,AbsTol=1e-10);
+end
+
+function testLoadedHoldAndInterruption(tc)
+d = tc.TestData;
+d.s.Pickup_m = d.s.Depot_m;
+b = deliveryBattery();
+start = runDeliveryMission(d.s,d.sv,InterruptAt_s=0);
+verifyEqual(tc,start.Energy.Used_Wh,0);
+verifyEqual(tc,start.Energy.Remaining_Wh,b.Capacity_Wh);
+verifyEqual(tc,sum(start.Energy.ByPhase.Duration_s),0);
+r = runDeliveryMission(d.s,d.sv,Hold_s=30,InterruptAt_s=d.s.Pickup_s+11);
+verifyEqual(tc,r.Events.ParcelState(end),"onboard");
+verifyEqual(tc,r.Motion.Phase,["pickup";"hold";"interrupted"]);
+expected = (d.s.Pickup_s*b.Power_W.hover+11*(b.Power_W.hover+2*b.Payload_W_per_kg))/3600;
+verifyEqual(tc,r.Energy.Used_Wh,expected,AbsTol=1e-10);
+end
+
+function testMappedDetour(tc)
+d = tc.TestData;
+base = runDeliveryMission(d.s,d.sv);
+r = runDeliveryMission(d.s,d.sv,ViaEN_m=[8 8;8 24]);
+verifyGreaterThan(tc,r.Energy.Used_Wh,base.Energy.Used_Wh);
+verifyGreaterThan(tc,r.Distance_m,base.Distance_m);
+verifyEqual(tc,r.Events.Payload_kg(r.Events.Event=="via"),[2;2]);
+verifyEqual(tc,r.Motion.PositionENU_m(end,:),d.s.Depot_m,AbsTol=1e-10);
+verifyError(tc,@() runDeliveryMission(d.s,d.sv,ViaEN_m=[45 45]),"UAV:Tracking:NoRoute");
+end
+
+function testPayloadLimit(tc)
+d = tc.TestData;
+b = deliveryBattery();
+b.MaxPayload_kg = d.s.Payload_kg-0.01;
+verifyError(tc,@() runDeliveryMission(d.s,d.sv,Battery=b,InterruptAt_s=0),"UAV:Energy:Payload");
+end
