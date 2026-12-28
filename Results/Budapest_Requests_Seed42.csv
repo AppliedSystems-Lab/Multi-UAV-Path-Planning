@@ -1,0 +1,13 @@
+RequestID,Arrival_s,PickupID,DestinationID,Payload_kg,Priority,Deadline_s
+BUD-001,224,P2,D2,0.7,standard,704
+BUD-002,570,P1,D3,0.3,urgent,750
+BUD-003,634,P1,D1,1.5,standard,1114
+BUD-004,693,P1,D2,1,standard,1173
+BUD-005,693,P1,D2,0.4,standard,1173
+BUD-006,959,P2,D1,1.1,standard,1439
+BUD-007,960,P1,D2,0.2,standard,1440
+BUD-008,1024,P1,D1,1.9,standard,1504
+BUD-009,1039,P2,D1,0.6,urgent,1219
+BUD-010,1119,P1,D3,1.4,urgent,1299
+BUD-011,1212,P1,D3,0.7,urgent,1392
+BUD-012,1781,P1,D3,1.1,standard,2261

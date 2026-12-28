@@ -1,0 +1,6 @@
+RequestID,Arrival_s,PickupID,DestinationID,Payload_kg,Priority,Deadline_s
+BUD-001,0,P1,D1,1.5,standard,480
+BUD-002,45,P2,D2,0.8,standard,525
+BUD-003,45,P1,D3,1.2,standard,525
+BUD-004,75,P2,D1,0.5,urgent,255
+BUD-005,330,P1,D2,2,standard,810

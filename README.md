@@ -6,6 +6,30 @@ I started this project with the [MathWorks multi-UAV path planning challenge](ht
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
+## When orders arrive during a shift
+
+Two parcels come in at 45 seconds. Half a minute later, an urgent order arrives with an earlier deadline than either of them. I wanted to be able to replay that decision with different queue rules while keeping the urgent order hidden until it arrives.
+
+![Budapest request windows for the five fixed orders and the 12 orders generated with seed 42](Results/figures/Budapest_Delivery_Requests.png)
+
+Each dot marks an arrival and each vertical tick marks the deadline for dropping off the parcel. Orange marks urgent orders. The shaded ten minutes on the right are the peak period. Seed 42 gives four urgent orders out of twelve. These are synthetic requests.
+
+Try the [five fixed orders](Results/Budapest_Requests_Fixed.csv) from the repository root.
+
+```matlab
+[scenario,sv] = budapestDeliveryScenario();
+[orders,sites] = budapestDeliveryRequests(scenario);
+[release,rejected] = deliveryRequestStream(orders,sites,sv);
+disp(rejected)
+disp(release(0))    % BUD-001
+disp(release(45))   % BUD-002 and BUD-003
+disp(release(75))   % BUD-004, urgent and due at 255 s
+```
+
+The simulation clock calls `release` and passes only the new rows to the dispatcher. Calling it again at the same time returns an empty table. Create a fresh stream to replay the orders.
+
+For the [30-minute shift](Results/Budapest_Requests_Seed42.csv), use `budapestDeliveryRequests(scenario,Seed=42)`. Run `[example,fig] = verifyDeliveryRequests()` to compare arrival order with earliest deadline first and reproduce the plot. Both rules saw the same requests. All six routes between the [five pads](Results/Budapest_Request_Sites.csv) passed separate round-trip checks at 2 kg. Assigning those orders to three aircraft is the next experiment.
+
 ## One parcel, from pickup to the flight home
 
 I wanted to know exactly when a delivery should count. In this Budapest run the drone arrived at the destination at 116.47 seconds. It still had the parcel on board. The handoff took another 15 seconds, so the delivery counted at **131.47 seconds**. The drone landed back at the depot at **206.72 seconds** after flying 639.53 m.

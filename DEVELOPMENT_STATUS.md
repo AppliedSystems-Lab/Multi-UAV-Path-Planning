@@ -7,7 +7,8 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 |---|---|---|---|---|---|
 | Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
-| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Generate repeatable delivery requests |
+| Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Reuse the mission for fleet assignments |
+| Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Fleet assignment | Run the three-aircraft shift |
 | Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration | Compare against measured battery use |
 | Dispatch and diversion | Yes | Reserve checks at stops | Nine Budapest cases including a deliberately low reading | Continuous monitoring between stops | Apply the checks to a queue of requests |
 | Interactive logistics demo | Yes | Unverified | Static analysis only | Manual check of the four map selections | Use `mission` for interactive flights |
@@ -23,7 +24,28 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 99 tests passed, including 18 delivery tests | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 105 tests passed, including six request tests | Timing varies on a cold start | Track first-run braking time separately |
+
+## Budapest delivery requests
+
+`budapestDeliveryRequests` returns the complete workload for the simulator and a catalogue of mapped pads. Request IDs are unique within each shift. Times are seconds from the start of the shift. A deadline applies to completed drop-off, so a deadline can fall after the arrival period ends. Pickup and destination IDs refer to the catalogue's East, North and Up coordinates in metres.
+
+The fixed workload has five orders, including two arrivals at 45 s and an urgent parcel at 75 s. Supplying a seed selects a synthetic 30-minute shift. Each quiet ten-minute period has two orders and the middle ten minutes have eight. A local MATLAB random stream draws whole seconds uniformly within each period, allowing ties. It samples two pickup sites and three destinations uniformly, payloads from 0.2 to 2.0 kg in 0.1 kg steps, and urgent priority with probability 0.2. Standard orders allow eight minutes and urgent orders allow three. These values are experiment settings.
+
+`deliveryRequestStream` checks each pad once against the inflated map with a 4 m tracking margin. It returns an offline rejection table with the first reason for each invalid order. An ambiguous site catalogue or malformed table raises an input error. The first valid arrival keeps its ID if a later order repeats it. Aircraft payload limits, route feasibility and reserves remain dispatch decisions.
+
+The simulator owns the clock and the complete workload. Each call to `release(t)` returns only arrivals since the previous call, including ties at `t` in request ID order. The returned rows include `Pickup_m` and `Destination_m` for the mission planner. Dispatch receives those rows and retains pending work between calls. Time cannot run backwards.
+
+`verifyDeliveryRequests` replays each workload twice at 120 s intervals. It checks the arrivals at every tick against the original rows before ranking each batch by arrival or deadline. The rankings differed and the inputs matched. Separate tests check that changing a future payload cannot affect earlier releases and that generation leaves MATLAB's global random stream unchanged. All six pickup and destination combinations completed separate 2 kg round trips with the default reserve. This check covers individual route feasibility. Fleet separation, waiting times and on-time delivery rates require the fleet experiment.
+
+```matlab
+assertSuccess(runtests("tests"))
+[example,fig] = verifyDeliveryRequests();  % omit fig to run without graphics
+writetable(example.Fixed,"Results/Budapest_Requests_Fixed.csv")
+writetable(example.Seeded,"Results/Budapest_Requests_Seed42.csv")
+writetable(example.Sites,"Results/Budapest_Request_Sites.csv")
+exportgraphics(fig,"Results/figures/Budapest_Delivery_Requests.png",Resolution=130)
+```
 
 ## Dispatch and diversion reserves
 
