@@ -2,9 +2,32 @@
 
 I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
+The simulation now covers two connected survey areas in Budapest. You can [replay a crossing](#can-a-drone-fly-beyond-the-original-map), [close a flight corridor](#should-a-crossing-be-reserved-for-one-drone-at-a-time) or [compare delivery shifts with up to ten drones](#do-ten-drones-deliver-more-than-five). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
+
 ![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
+
+## Can a drone fly beyond the original map?
+
+I extended the survey 300 m east and tested a straight flight across the shared edge. The drone can fly **240 m from one tile into the other** with 4 m of clearance around the route. The same check rejected a crossing above the LiDAR coverage and a copy of the route with an obstacle placed on the boundary.
+
+![MATLAB occupancy slices showing the original Budapest delivery route and a 240 m crossing into the adjoining survey tile](Results/figures/Budapest_Districts.png)
+
+The wider survey missed some space along the original delivery route. Keeping the earlier scans filled those gaps while preserving the obstacle buffer. The original delivery still covered 639.53 m in 206.72 seconds and used 30.95 Wh.
+
+| Survey | Footprint | Mapped at cruise level | Fresh build | Cache reload | Peak memory on build |
+|---|---:|---:|---:|---:|---:|
+| Original | 90,000 m² | 85,083 m² | 125.96 s | 6.03 s | 2,310 MiB |
+| Connected | 180,000 m² | 160,518 m² | 205.33 s | 8.25 s | 3,219 MiB |
+
+The figure and table show each survey before combining observations. Mapped area includes both free and occupied cells in one horizontal slice. Grey areas are unknown and stay off limits. Memory includes the MATLAB process. These are two neighboring survey squares within Budapest.
+
+```matlab
+[report,fig,route,validator] = verifyDistricts();
+```
+
+The returned validator uses both surveys. For a fresh timing and memory comparison, run `./benchmarkDistricts.ps1` from PowerShell in the repository root. See the [measurements](Results/Budapest_Districts.csv) and [map settings and data sources](DEVELOPMENT_STATUS.md#connected-budapest-surveys).
 
 ## Should a crossing be reserved for one drone at a time?
 
@@ -539,6 +562,9 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 | To explore | Run |
 |---|---|
+| Connected survey and boundary crossing | `[report,fig,route,validator] = verifyDistricts();` |
+| Temporary closure and urgent crossing | `[summary,crossings,fig] = verifyCorridors();` |
+| Compare 1, 3, 5 and 10 aircraft | `[runs,fig] = verifyFleetScaling();` |
 | A single drone following a fixed route with LiDAR | `single_Uav_mission` |
 | One RRT* route from survey to playback | `Autonomous_Planner` |
 | Repeatable pickup, delivery and return | `[scenario,sv] = budapestDeliveryScenario(); trip = runDeliveryMission(scenario,sv);` |
@@ -549,7 +575,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 The first time you run `Autonomous_Planner` or `Multi_UAV_Planner`, MATLAB flies the survey and saves the inflated occupancy map in `cache/budapest/occupancy.mat`. Both scripts use that file, even after you restart MATLAB. The multi-UAV tracking experiment caches its additional scans separately in `cache/budapest/occupancy-cross.mat`. You can change delivery points, RRT* seeds or departure times without flying the surveys again.
 
-Each run still creates the Budapest scene for visualization and checks the terrain geometry and OpenStreetMap file. Changes to either, the MATLAB version, the survey code (including sensor settings), map resolution or inflation radius trigger a fresh survey. Keep survey settings in `budapestSurvey.m`. Even a comment edit in that file triggers a rebuild.
+Each run still creates the scene and checks the terrain geometry and OpenStreetMap file. Changes to either, the region settings, MATLAB version, survey code, map resolution or inflation radius trigger a fresh survey. The cache key includes the contents of both `budapestSurvey.m` and `surveyRegion.m`. The two-tile run uses `cache/budapest/region-2x1.mat`, so it leaves the original and supplemental maps in place.
 
 ```matlab
 disp(cacheInfo)                       % after either planner, see Hit, File and Seconds

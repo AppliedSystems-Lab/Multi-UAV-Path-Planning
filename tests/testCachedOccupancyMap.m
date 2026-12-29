@@ -52,6 +52,23 @@ for invalid = {42,occupancyMap3D(2)}
 end
 end
 
+function testSurveyRegionInvalidatesCache(tc)
+key = tc.TestData.Key;
+file = tc.TestData.File;
+key.Region = surveyRegion();
+cachedOccupancyMap(file,key,@sampleMap,false);
+regions = {surveyRegion(EastEdges_m=[-150 150 450]),surveyRegion(Origin=[47.5 19 0]), ...
+    surveyRegion(Terrain="other"),surveyRegion(Buildings="other.osm"), ...
+    surveyRegion(PassSpacing_m=40),surveyRegion(SurveyHeight_m=80)};
+for k = 1:numel(regions)
+    key.Region = regions{k};
+    [~,hit] = cachedOccupancyMap(file,key,@sampleMap,false);
+    verifyFalse(tc,hit)
+    [~,hit] = cachedOccupancyMap(file,key,@failBuild,false);
+    verifyTrue(tc,hit)
+end
+end
+
 function testFailedSurveyPreservesPreviousMap(tc)
 file = tc.TestData.File;
 key = tc.TestData.Key;

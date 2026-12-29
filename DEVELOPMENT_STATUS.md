@@ -5,7 +5,7 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 
 | Subsystem | Implemented | Working | Tested | Missing | Recommended next action |
 |---|---|---|---|---|---|
-| Budapest environment | Yes | Yes | Live scene with terrain geometry and OSM content checks | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
+| Budapest environment | Yes | Connected survey tiles and source checks | 240 m crossing, blocked and unknown crossings, original delivery replay | Scene setup still runs on cache hits | Profile scene setup separately from the survey |
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
@@ -28,7 +28,34 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 141 tests passed, including 17 shift tests, eight fleet checks and eight corridor cases | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 148 tests passed, including six survey region tests and six map cache tests | Timing varies on a cold start | Track first-run braking time separately |
+
+## Connected Budapest surveys
+
+The original area runs from −150 to 150 m east and north. The adjacent area continues to 450 m east. These tiles follow a square grid independent of administrative boundaries. Both use a single WGS84 reference at 47.507014314851375° N, 19.04718380067424° E, altitude 0 m. All map coordinates are east, north and up in metres relative to that reference.
+
+`surveyRegion` accepts strictly increasing `EastEdges_m` and `NorthEdges_m` spanning the origin. Alternatively, `GeoBounds=[south north west east]` converts the four geographic corners to the enclosing local rectangle using the WGS84 ellipsoid. The surface model extends 50 m beyond the outer edges. The simulated LiDAR flies 70 m above the terrain height at the origin, with a 30 m inset, at most 60 m between passes and a 2 Hz scan rate. The default flight reproduces the original ten waypoints and times. The wider flight lengthens the east–west passes and keeps the 15 s turns.
+
+The default building source is the bundled [Budapest OpenStreetMap extract](Geo_data/budapest.osm), © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the Open Database License. Its declared limits are 47.49875–47.51165° N and 19.03491–19.06323° E. The builder requires a bounds declaration covering the survey. This checks geographic extent only. Missing building detail and terrain interpolation can still affect the simulation. The terrain source is MATLAB's `gmted2010`.
+
+All scans enter one 1 m voxel grid before a single 3 m inflation pass. No internal tile edge clips a ray or an obstacle. A route must pass both the motion validator and the swept-volume check, which treats unknown cells as blocked. Survey footprints alone do not establish free space.
+
+The cache records the full region configuration, computed trajectory, source file digest, terrain vertices and faces, ground height, MATLAB version, schema, resolution, inflation radius and hashes of both survey files. Custom regions with the same tile count share a cache filename. The full key must match before the map can be reused. Supplemental north–south passes remain specific to the original Budapest scene.
+
+Run `./benchmarkDistricts.ps1` from PowerShell on Windows to measure the original and connected maps. It starts a fresh MATLAB process for each forced build and each cache hit. Preparation includes the live scene and cache read or survey and save. Peak working set comes from the Windows process counter after preparation and includes MATLAB startup. The verification and plotting run separately. Without matching measurement files in the local cache, `verifyDistricts` leaves those timing and memory fields empty as NaN.
+
+The [survey measurements](Results/Budapest_Districts.csv) describe each independent scan before the optional merge. At 196.5 m up the unknown area increased from 4,917 to 19,482 m². The expanded flight missed parts of the original pickup approach. To preserve earlier coverage, `verifyDistricts` combines the two inflated surveys in a copy of the larger map over the original flight volume. The merge and subsequent route checks are outside the preparation timings.
+
+An occupied observation wins. Where one survey is free and the other is unknown, the merge keeps the cell unknown within three voxels of an occupied observation in either map. This conservative cube covers the inflation radius. The mask reads a halo across the edge of the merge area. Unknown voxels in the overlap fell from 2,783,381 to 2,342,921. The retained map reproduced every event in the original [delivery log](Results/Budapest_Delivery_Events.csv) and the original energy total.
+
+The crossing runs from [30, 0] to [270, 0] at 40 m above the reference ground. It clears a 4 m margin both before and after the merge. The checks also reject a copy with a blocked voxel at east 150 m and an unsurveyed crossing 75 m above the reference ground.
+
+```matlab
+assertSuccess(runtests("tests"))
+region = surveyRegion(EastEdges_m=[-150 150 450]);
+[map,h,~,~,info] = budapestSurvey(Region=region);  % wider survey alone
+[report,fig,route,validator] = verifyDistricts(); % retains earlier coverage
+```
 
 ## Shared flight corridors
 
