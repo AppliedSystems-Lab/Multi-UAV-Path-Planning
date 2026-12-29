@@ -6,6 +6,28 @@ I started this project with the [MathWorks multi-UAV path planning challenge](ht
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
+## Should a crossing be reserved for one drone at a time?
+
+Two seconds after UAV 11 took off, the crossing ahead closed until the 19-second mark. The drone waited ten seconds at the last waypoint before the crossing and entered at 19.13 s. On the other side, UAV 32 was waiting to fly west. An urgent northbound flight was ready to leave at 30 s.
+
+![MATLAB replay of crossing occupancy and closest-pair separation during a Budapest closure and urgent flight](Results/figures/Budapest_Corridors.png)
+
+The top three lanes show what happened when the scheduler checked separation and the closure. UAVs 32 and 75 shared the crossing for about a second. The bottom three lanes show the same flights with exclusive reservations. UAV 32 took off two seconds later, giving UAV 75 the crossing to itself.
+
+| Scenario | Last arrival with departure scheduling | Last arrival with reservations |
+|---|---:|---:|
+| Open crossing | 51.31 s | 51.31 s |
+| Temporary closure | 56.31 s | 58.31 s |
+| Closure and urgent flight | 57.69 s | 59.69 s |
+
+**Both policies finished all three flights within a minute.** The closest pair stayed 18.74 m apart in all six runs. Exclusive access added two seconds in both closure cases. With reservations, giving UAV 75 priority saved it seven seconds and cost UAV 32 five seconds. This is one controlled crossing with three flights. It leaves open how the trade-off changes under heavier traffic.
+
+```matlab
+[summary,crossings,fig] = verifyCorridors();
+```
+
+See the [comparison](Results/Budapest_Corridors.csv), [segment entry and exit times](Results/Budapest_Crossings.csv) and [rules for holds and closures](DEVELOPMENT_STATUS.md#shared-flight-corridors).
+
 ## Do ten drones deliver more than five?
 
 I ran the same six half-hour shifts with one, three, five and ten drones. Each shift had 12 orders, two pickup sites and three destinations. Every drone started with a full battery and had to make it home with at least 24 Wh. There was no charging during these shifts.

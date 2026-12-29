@@ -9,7 +9,8 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
-| Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Shared corridor reservations | Compare opposing traffic during a temporary closure |
+| Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Larger workloads | Benchmark 25 and 50 aircraft |
+| Shared flight corridors | Yes | Exclusive segment bookings, closures and priority changes | Six matched Budapest replays including opposing traffic and an airborne hold | Detours when no stop is available | Compare multiple connected crossings |
 | Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare partial charging strategies |
 | Dispatch policies | Yes | Urgent first and deadline first | 100 paired shifts with one added urgent order and a hub outage | Broader outage patterns and fleet sizes | Repeat the comparison as the fleet grows |
 | Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration | Compare against measured battery use |
@@ -27,7 +28,33 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 133 tests passed, including 17 shift tests and eight configurable fleet checks | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 141 tests passed, including 17 shift tests, eight fleet checks and eight corridor cases | Timing varies on a cold start | Track first-run braking time separately |
+
+## Shared flight corridors
+
+Pass `Corridors=flightCorridors(sv,bounds)` to `scheduleFleet`. Each row of `bounds` defines a controlled segment in ENU metres as `[west east south north minUp maxUp]`. The row number is its ID. Routes must start and finish outside these footprints. The scheduler checks every connecting leg and crossing against the inflated map with the requested `Margin_m`. Altitude limits apply throughout each footprint, including on diagonal approaches.
+
+For each visit the scheduler clips the motion phases to the footprint and converts the entry and exit distances to times using the acceleration, cruise and braking profiles. Turns and holds inside the segment extend the visit. Occupancy starts at entry and ends at exit, so the next booking can start exactly at release. The scheduler checks continuous pairwise distance independently across the full routes. A takeoff must pass both checks.
+
+Use `Closures_s=[segment start_s end_s]` for one closure or stack rows for several. Supply the complete known closure list at each update. Replan with `Previous=plan`, `Now_s` and the updated airspace, starting from `plan.Jobs` to keep past holds. A priority change can reorder pending departures. Airborne flights keep their launch and flown motion. The scheduler tries whole-second holds at the last available stop before the affected crossing, then earlier stops if needed. Each trial must clear all subsequent bookings and other aircraft.
+
+`plan.Crossings` records every visit. `plan.Reservations` keeps only active and future exclusive bookings. Replanning rebuilds these from committed flights and accepted departures. The default `MaxWait_s` limits launch delay to 120 s from the original opening time and bounds total waypoint holds when adding a closure hold. A pending flight that exhausts this budget returns `wait limit`. If an airborne flight has no safe stop in time, `UAV:Corridor:Unresolved` stops the replay. This model does not attempt an emergency detour.
+
+### Budapest replay
+
+The two opposing routes share a 36 m crossing and two 4 m approaches at 50 m above the survey reference ground height. A third route crosses northbound. The map check allows 4 m around each route. All flights use an 8 m/s cap, 2 m/s² ramps, 60°/s turns and an 18 m planned separation. The closure and the priority change become known at 2 s. Each replay starts from the same open schedule for its policy. `Exclusive=false` disables only the exclusive booking rule.
+
+The [six runs](Results/Budapest_Corridors.csv) compare total launch wait, airborne hold time, individual westbound and northbound waits, last arrival and completions by 60 s. Flights per minute divides three completions by elapsed minutes to the last arrival. With the closure and urgent flight this rate fell from 3.12 to 3.02 under exclusive access. These short runs measure the clearance of one group of aircraft. They do not estimate sustained network capacity.
+
+The analytic separation calculation checks every pair between motion changes. A second check replays positions every millisecond and at continuous closest approaches. It compares footprint occupancy with the [logged visits](Results/Budapest_Crossings.csv), checks the closure and verifies exclusive access when enabled.
+
+```matlab
+assertSuccess(runtests("tests"))
+[summary,events,fig] = verifyCorridors();
+writetable(summary,"Results/Budapest_Corridors.csv")
+writetable(events,"Results/Budapest_Crossings.csv")
+exportgraphics(fig,"Results/figures/Budapest_Corridors.png",Resolution=130)
+```
 
 ## Configurable fleet scheduling
 
