@@ -1,8 +1,11 @@
-function shift = runDeliveryShift(s,sv,requests,sites,homes,options)
+function [shift,timing] = runDeliveryShift(s,sv,requests,sites,homes,options)
 %RUNDELIVERYSHIFT Dispatch released orders from one ENU home pad per UAV.
 % Policy selects urgent-first or earliest-deadline-first queue ordering.
 % Both choose the earliest feasible drop-off, breaking ties by aircraft ID.
 % AircraftID defaults to row numbers. Hub pads always index rows in homes.
+% Mode="events" reuses validated flight phases within this shift. Detailed
+% mode plans every order independently. Both use the same event clock.
+% Request the second output to time planning, separation and log writes.
 arguments
     s (1,1) struct
     sv (1,1) validatorOccupancyMap3D
@@ -16,6 +19,7 @@ arguments
     options.Initial_Wh (:,1) double {mustBeNonnegative,mustBeFinite}
     options.Reserve_Wh (1,1) double {mustBeNonnegative,mustBeFinite}
     options.Hubs struct = struct([])
+    options.Mode (1,1) string {mustBeMember(options.Mode,["detailed","events"])} = "detailed"
     options.Policy (1,1) string {mustBeMember(options.Policy,["urgent-first","deadline-first"])} = "urgent-first"
 end
 if options.Policy=="urgent-first"
@@ -26,6 +30,9 @@ else
     directions = ["ascend","descend","ascend","ascend"];
 end
 stop = options.Duration_s;
+fast = options.Mode=="events";
+measure = nargout>1;
+timing = struct("Planning_s",0,"Separation_s",0,"Logging_s",0,"Reused",0);
 b = options.Battery;
 n = size(homes,1);
 ids = options.AircraftID;
@@ -72,6 +79,12 @@ energy = table('Size',[0 9],'VariableTypes',["double","double","double","string"
     "double","double","string","double","double"],'VariableNames', ...
     ["UAV","Start_s","End_s","State","From_Wh","To_Wh","Hub","Port","Power_W"]);
 cache = cell(height(requests),n);
+if fast
+    % A shift fixes the map, service times, aircraft speeds and pads.
+    % Index only routes actually requested, never a full site-pair matrix.
+    routes = zeros(0,6);
+    templates = cell(0,n);
+end
 attempts = table('Size',[0 5],'VariableTypes',["double","string","double","double","string"], ...
     'VariableNames',["Time_s","RequestID","UAV","PredictedDropoff_s","Decision"]);
 now = 0;
@@ -89,6 +102,15 @@ while true
     retry = Inf;
     for row = pending(rank)'
         order = orders(row,:);
+        if fast
+            endpoints = [order.Pickup_m order.Destination_m];
+            route = find(all(routes==endpoints,2),1);
+            if isempty(route)
+                routes(end+1,:) = endpoints; %#ok<AGROW>
+                route = size(routes,1);
+                templates{route,n} = [];
+            end
+        end
         times = inf(n,1);
         decision = service.State;
         for k = find(service.State=="ready")'
@@ -96,22 +118,55 @@ while true
             % Recheck the reserve if this aircraft flew another mission.
             p = cache{row,k};
             if isempty(p) || p.Initial_Wh~=charge(k)
+                if measure
+                    timer = tic;
+                end
                 trip = s;
                 trip.Depot_m = homes(k,:);
                 trip.Pickup_m = order.Pickup_m;
                 trip.Destination_m = order.Destination_m;
                 trip.Payload_kg = order.Payload_kg;
-                p = dispatchDelivery(trip,sv,Battery=b,Initial_Wh=charge(k), ...
-                    Reserve_Wh=reserve,CruiseSpeed=speeds(k));
+                if fast && ~isempty(templates{route,k}) && trip.Payload_kg<=b.MaxPayload_kg
+                    p = priceFlight(templates{route,k},trip.Payload_kg,b,charge(k),reserve);
+                    timing.Reused = timing.Reused+1;
+                else
+                    [p,base] = dispatchDelivery(trip,sv,Battery=b,Initial_Wh=charge(k), ...
+                        Reserve_Wh=reserve,CruiseSpeed=speeds(k));
+                    if fast && ~isempty(base)
+                        template.Motion = base.Motion;
+                        template.Dropoff_s = base.Events.Time_s(base.Events.Event=="dropoff");
+                        template.Nearby = nearbyPads(base.Motion,homes,required);
+                        templates{route,k} = template;
+                        p.Nearby = template.Nearby;
+                    end
+                end
                 cache{row,k} = p;
+                if measure
+                    timing.Planning_s = timing.Planning_s+toc(timer);
+                end
             end
             if ~p.Dispatched
                 decision(k) = p.Reason;
                 continue
             end
-            candidate.Profiles = profiles;
-            candidate.Profiles(k) = appendTrip(profiles(k),p.Motion,now);
-            if ~peersClear(candidate,k,now,required)
+            if measure
+                timer = tic;
+            end
+            if fast
+                % Only skip a parked peer if its pad is outside every leg.
+                peers = find(available>now | p.Nearby);
+                peers(peers==k) = [];
+                candidate.Profiles = [appendTrip(profiles(k),p.Motion,now) profiles(peers)];
+                clear = isempty(peers) || peersClear(candidate,1,now,required);
+            else
+                candidate.Profiles = profiles;
+                candidate.Profiles(k) = appendTrip(profiles(k),p.Motion,now);
+                clear = peersClear(candidate,k,now,required);
+            end
+            if measure
+                timing.Separation_s = timing.Separation_s+toc(timer);
+            end
+            if ~clear
                 decision(k) = "separation";
                 continue
             end
@@ -120,6 +175,9 @@ while true
         end
         [drop,index] = min(times(byID));
         k = byID(index);
+        if measure
+            timer = tic;
+        end
         if isfinite(drop)
             p = cache{row,k};
             decision(k) = "assigned";
@@ -153,6 +211,12 @@ while true
         times(~isfinite(times)) = NaN;
         attempts(end+1:end+n,:) = table(repmat(now,n,1),repmat(order.RequestID,n,1), ...
             ids,times,decision,VariableNames=attempts.Properties.VariableNames);
+        if fast && orders.Status(row)~="pending"
+            cache(row,:) = {[]};
+        end
+        if measure
+            timing.Logging_s = timing.Logging_s+toc(timer);
+        end
     end
     % The simulator advances the clock. Only release() exposes order data.
     next = min([stop;retry;change;arrivals(arrivals>now);available(available>now); ...
@@ -161,6 +225,9 @@ while true
     % before a port is available, or during a subsequent outage.
     ground = find(service.State~="busy");
     if ~isempty(ground)
+        if measure
+            timer = tic;
+        end
         after = charge(ground)+service.Power_W(ground)*(next-now)/3600;
         after(service.Port(ground)>0 & after>=b.Capacity_Wh-1e-10) = b.Capacity_Wh;
         rows = table(ground,repmat(now,size(ground)),repmat(next,size(ground)), ...
@@ -168,6 +235,9 @@ while true
             service.Port(ground),service.Power_W(ground),VariableNames=energy.Properties.VariableNames);
         energy = [energy;rows]; %#ok<AGROW>
         charge(ground) = after;
+        if measure
+            timing.Logging_s = timing.Logging_s+toc(timer);
+        end
     end
     previous = service.Port;
     now = next;
@@ -201,7 +271,14 @@ summary.MeanWait_s = mean(orders.Wait_s,"omitnan");
 summary.Utilization = sum(busy)/(n*stop);
 % Audit all accepted profiles together, including parked periods and
 % committed returns beyond the reporting cutoff.
+if measure
+    timer = tic;
+end
 [minima,closest,pairs] = profileMinima(profiles);
+if measure
+    timing.Separation_s = timing.Separation_s+toc(timer);
+    timer = tic;
+end
 assert(all(minima>=required),"UAV:Shift:Separation","Shift violates the separation margin.")
 shift.Orders = removevars(orders,["Pickup_m","Destination_m"]);
 shift.Attempts = attempts;
@@ -226,6 +303,36 @@ shift.Separation = table(ids(pairs(:,1)),ids(pairs(:,2)),minima,closest, ...
 shift.Minimum_m = min([Inf;minima]);
 shift.Required_m = required;
 shift.Profiles = profiles;
+if measure
+    timing.Logging_s = timing.Logging_s+toc(timer);
+end
+end
+
+function p = priceFlight(template,payload,battery,initial,reserve)
+% In this model mass changes phase power only. Requests always have a
+% positive payload, so the template identifies every loaded interval.
+p = template;
+p.Initial_Wh = initial;
+p.Motion.Payload_kg(p.Motion.Payload_kg>0) = payload;
+energy = estimateDeliveryEnergy(p.Motion,battery);
+p.Dispatched = initial-energy.Used_Wh-reserve>=-16*eps(battery.Capacity_Wh);
+if ~p.Dispatched
+    p.Reason = "undercharged";
+    return
+end
+p.Remaining_Wh = initial-energy.Used_Wh;
+p.Trace = energy.Trace;
+p.Trace.Remaining_Wh = initial-p.Trace.Used_Wh;
+end
+
+function near = nearbyPads(motion,homes,required)
+% Each acceleration phase traces a straight segment or a stationary hold.
+% Keep borderline cases for the continuous checker, including equality.
+x = motion.PositionENU_m;
+near = false(size(homes,1),1);
+for i = 1:size(x,1)-1
+    near = near | segmentDistanceSquared(homes,x(i,:),x(i+1,:))<=(required+1e-8)^2;
+end
 end
 
 function values = perAircraft(values,n)

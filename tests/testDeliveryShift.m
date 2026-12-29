@@ -19,6 +19,65 @@ tc.TestData = struct("s",s,"homes",homes,"sites",sites,"r",r, ...
     "sv",validatorOccupancyMap3D(space,Map=map,ValidationDistance=0.5));
 end
 
+function testEventModeRepricesPayloadAndRechecksReserve(tc)
+d = tc.TestData;
+r = d.r(ones(5,1),:);
+r.RequestID = ["A";"B";"C";"D";"E"];
+r.Payload_kg = [0.2;1.8;2.5;1.2;1];
+r.Deadline_s(:) = 1500;
+args = {d.s,d.sv,r,d.sites,d.homes(1,:),'Initial_Wh',65,'AircraftID',81};
+[fast,timing] = runDeliveryShift(args{:},Mode="events");
+[audit,replay] = replayFleetEvents(fast,args{:});
+verifyEqual(tc,fast,replay.Detailed)
+verifyGreaterThan(tc,timing.Reused,0)
+verifyEqual(tc,fast.Orders.Reason(3),"overweight")
+verifyTrue(tc,any(fast.Orders.Reason=="undercharged"))
+verifyGreaterThan(tc,height(replay.Unresolved),0)
+verifyEqual(tc,audit.MissedConflicts,0)
+verifyEmpty(tc,replay.Close)
+end
+
+function testEventsWithChargingAndArbitraryIDs(tc)
+d = tc.TestData;
+r = d.r(ones(4,1),:);
+r.RequestID = ["A";"B";"C";"D"];
+r.Arrival_s = [0;15;110;150];
+r.Payload_kg = [1;2;0.4;1.6];
+r.Priority(3) = "urgent";
+h = chargingHub("Depot",1:3,2,Outages_s=[40 120 0]);
+args = {d.s,d.sv,r,d.sites,d.homes,'Hubs',h,'Initial_Wh',[120;100;120], ...
+    'AircraftID',[17;4;28],'CruiseSpeed',[6;8;5],'Duration_s',260,'Policy','deadline-first'};
+[fast,timing] = runDeliveryShift(args{:},Mode="events");
+[audit,replay] = replayFleetEvents(fast,args{:});
+verifyEqual(tc,fast,replay.Detailed)
+verifyNotEmpty(tc,fast.Charging)
+verifyGreaterThan(tc,timing.Reused,0)
+verifyTrue(tc,audit.LogsMatch)
+end
+
+function testEventModeKeepsParkedConflict(tc)
+d = tc.TestData;
+homes = d.homes(1:2,:);
+homes(2,:) = [0 5 10.5];
+args = {d.s,d.sv,d.r,d.sites,homes,'Initial_Wh',[120;24],'Duration_s',11};
+fast = runDeliveryShift(args{:},Mode="events");
+[audit,replay] = replayFleetEvents(fast,args{:});
+verifyGreaterThan(tc,audit.Conflicts,0)
+verifyEqual(tc,fast.Orders.Status,"pending")
+verifyEqual(tc,replay.Attempts,fast.Attempts)
+fast.Attempts.Decision(1) = "not selected";
+verifyError(tc,@() replayFleetEvents(fast,args{:}),"UAV:Replay:Mismatch")
+end
+
+function testEventModeEmptyShift(tc)
+d = tc.TestData;
+args = {d.s,d.sv,d.r([],:),d.sites,d.homes};
+fast = runDeliveryShift(args{:},Mode="events");
+verifyEqual(tc,fast,runDeliveryShift(args{:}))
+audit = replayFleetEvents(fast,args{:});
+verifyEqual(tc,audit.ClearanceError_m,0)
+end
+
 function testOneAircraftAndCustomID(tc)
 d = tc.TestData;
 run = runDeliveryShift(d.s,d.sv,d.r,d.sites,d.homes(1,:),AircraftID=81);

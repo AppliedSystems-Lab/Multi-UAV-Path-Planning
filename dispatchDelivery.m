@@ -1,8 +1,9 @@
-function plan = dispatchDelivery(s,sv,options)
+function [plan,base] = dispatchDelivery(s,sv,options)
 %DISPATCHDELIVERY Check a round trip and react to a required route change.
 % DetourEN_m replaces the loaded leg at the stop above pickup. Measured_Wh
 % optionally updates the charge at the first detour stop, before turning.
 % Sites lists authorized ENU landing pads in priority order.
+% The optional second output is the original mission before any diversion.
 arguments
     s (1,1) struct
     sv (1,1) validatorOccupancyMap3D
@@ -16,6 +17,7 @@ arguments
     options.Sites (:,3) double {mustBeReal,mustBeFinite} = [s.Pickup_m;s.Depot_m]
 end
 b = options.Battery;
+base = [];
 if ~isfield(options,"Initial_Wh")
     options.Initial_Wh = b.Capacity_Wh;
 end

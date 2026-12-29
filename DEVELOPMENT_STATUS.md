@@ -9,7 +9,8 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
-| Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Larger workloads | Benchmark 25 and 50 aircraft |
+| Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Larger workloads | Increase concurrent demand |
+| Event mode | Yes | Reuse validated flights and skip distant parked peers | Detailed replays and process peaks for 10, 25 and 50 available aircraft | Sustained high traffic | Repeat under disruptions |
 | Shared flight corridors | Yes | Exclusive segment bookings, closures and priority changes | Six matched Budapest replays including opposing traffic and an airborne hold | Detours when no stop is available | Compare multiple connected crossings |
 | Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare partial charging strategies |
 | Dispatch policies | Yes | Urgent first and deadline first | 100 paired shifts with one added urgent order and a hub outage | Broader outage patterns and fleet sizes | Repeat the comparison as the fleet grows |
@@ -28,7 +29,35 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 148 tests passed, including six survey region tests and six map cache tests | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | 152 passed after warm-up, including 21 shift tests. Two cold runs passed 151 each | First braking call exceeded its 500 ms budget on cold starts | Measure start-up latency separately from steady operation |
+
+## Event mode validation
+
+The original shift clock already advances to the next release, landing, depot change, retry or deadline. MATLAB profiling on the original ten-pad seed 42 workload attributed 9.90 of 15.85 seconds to route validation and 1.78 seconds to checking proposed flights against peers. These inclusive profiler timings guided the changes. The [runtime comparison](Results/Budapest_Fleet_Performance.csv) uses separate runs with the profiler and graphics disabled.
+
+With `Mode="events"`, the first request for a given aircraft, pickup and destination goes through the detailed mission planner. The shift retains its validated stops and motion phases. Every later request on that route still gets a payload check, phase energy calculation and reserve check against the current charge. Reuse depends on a fixed map, fixed per-aircraft speeds and service times, and the current model in which mass changes power draw only. The cache ends with the shift.
+
+Each flight phase is straight or stationary. The scheduler computes the shortest distance from every home pad to each segment. Only parked aircraft farther than the 18 m threshold on every segment can be skipped. All moving peers, borderline cases and parked peers close to the route still receive continuous closest-approach checks. The final audit checks every pair through the last booked landing, including returns after the cutoff.
+
+The acceptance limits were set before the comparison. The largest errors allowed are 0.001 s for launch, drop-off and landing times, 0.001 Wh for energy and 0.001 m for every pair's minimum separation. A single missed separation rejection fails the run. The comparison also requires identical order, attempt, energy and aircraft logs. A conflict is one launch proposal rejected for separation, including retries.
+
+`replayFleetEvents` reruns the original inputs in detailed mode. Pass the original shift options, including any charging hubs, except for `Mode`. The replay includes the detailed profiles, pairs that came within 2 m of the threshold, orders still undelivered at cutoff and their dispatch attempts. This includes parked pairs and orders still in flight. The [small cases](Results/Budapest_Fleet_Accuracy.csv) include the published three-aircraft seed 42, seed 48 with five aircraft, and seed 49 with different speeds, deadline-first dispatch and a two-port outage from 600 to 900 seconds.
+
+Run `./benchmarkFleet.ps1` from PowerShell in the repository root. Each fleet size starts in a separate MATLAB process, loads the original map and warms each mode on one independent order. The first timed run uses event mode. Its Windows peak working set includes MATLAB, scene setup and warm-up. The CSV also records the earlier process peak and the size of the returned shift. The subsequent detailed run uses the same inputs. Single-run timings vary with machine load and run order.
+
+Planning includes mission validation and energy checks. Separation includes the final audit. Logging covers assignment and attempt recording, ground energy updates and final log assembly. Sensor replay is a separate timed diagnostic on the first flight. It supplies 40 synthetic observations with a quarter-second delay to `monitorFinalLeg` near drop-off. Neither shift timer includes that diagnostic. The shift benchmark assumes static obstacles and reference trajectories. It measures the cost of choosing among aircraft under fixed demand, without modeling sensor-driven rerouting during dispatch.
+
+All six matched shifts had zero observed timing, energy and minimum separation differences. Both modes rejected the same 5,809 launch proposals for separation. In the 50-aircraft comparison, planning fell from 21.06 to 17.24 s and separation checks from 8.26 to 2.33 s. Event mode spent 0.35 s on logging. The separate 40-report sensor replay took 0.054 s.
+
+The existing `testAlertResponse/testBrakeAndResume` check exceeded its 500 ms deadline on two fresh suite runs (583 and 645 ms). A separate sequence of four identical calls to `respondToAlert` measured 510, 64, 24 and 50 ms. The first call returned unresolved. The subsequent three chose braking. Neither the response code nor its deadline changed for this comparison. The shift speedup does not establish real-time response at startup.
+
+```matlab
+assertSuccess(runtests("tests"))
+checks = verifyFleetEvents();
+[row,replay] = measureFleetSimulation(25);
+disp(replay.Close)
+disp(replay.Attempts)
+```
 
 ## Connected Budapest surveys
 

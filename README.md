@@ -2,11 +2,40 @@
 
 I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
-The simulation now covers two connected survey areas in Budapest. You can [replay a crossing](#can-a-drone-fly-beyond-the-original-map), [close a flight corridor](#should-a-crossing-be-reserved-for-one-drone-at-a-time) or [compare delivery shifts with up to ten drones](#do-ten-drones-deliver-more-than-five). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
+The simulation now covers two connected survey areas in Budapest. You can [compare dispatch with up to 50 aircraft](#how-much-faster-is-event-mode), [replay a crossing](#can-a-drone-fly-beyond-the-original-map) or [close a flight corridor](#should-a-crossing-be-reserved-for-one-drone-at-a-time). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
 
 ![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
+
+## How much faster is event mode?
+
+With 50 drones available, MATLAB spent much of the shift checking routes that it had already checked for another parcel. Event mode reuses those routes within a shift and recalculates the energy needed for each load. It still checks every moving aircraft and any parked drone close enough to matter.
+
+![MATLAB comparison of detailed and event mode runtimes and the time spent planning, checking separation and logging](Results/figures/Budapest_Fleet_Performance.png)
+
+| Available | Flew | Detailed | Events | Speedup | Peak memory through event run |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 6 | 8.77 s | 5.31 s | 1.65× | 1,763 MiB |
+| 25 | 8 | 16.27 s | 10.03 s | 1.62× | 1,763 MiB |
+| 50 | 9 | 29.68 s | 20.31 s | 1.46× | 1,801 MiB |
+
+Both modes finished 11 of the same 12 deliveries by the 30-minute cutoff. They agreed on every dispatch attempt, including all 3,118 separation rejections in the largest fleet. These are single runs on one machine. Peak memory includes MATLAB and the map. Only nine aircraft flew in the largest run, so a busy shift with many simultaneous flights is still an open question.
+
+I also replayed three smaller shifts, including a charger outage. Delivery times, energy use and minimum separation matched exactly across all six comparisons.
+
+```matlab
+[s,sv] = budapestDeliveryScenario();
+[requests,sites] = budapestDeliveryRequests(s,Seed=42);
+homes = [s.Depot_m;-10 -70 s.Depot_m(3);50 -70 s.Depot_m(3)];
+args = {s,sv,requests,sites,homes};
+fast = runDeliveryShift(args{:},Mode="events");
+[audit,replay] = replayFleetEvents(fast,args{:});
+disp(replay.Close)
+disp(replay.Unresolved)
+```
+
+Detailed mode remains the default. See the [accuracy checks](Results/Budapest_Fleet_Accuracy.csv), [benchmark data](Results/Budapest_Fleet_Performance.csv) and [profiling and replay notes](DEVELOPMENT_STATUS.md#event-mode-validation).
 
 ## Can a drone fly beyond the original map?
 
@@ -562,6 +591,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 | To explore | Run |
 |---|---|
+| Compare event mode against detailed flights | `verifyFleetEvents()` |
 | Connected survey and boundary crossing | `[report,fig,route,validator] = verifyDistricts();` |
 | Temporary closure and urgent crossing | `[summary,crossings,fig] = verifyCorridors();` |
 | Compare 1, 3, 5 and 10 aircraft | `[runs,fig] = verifyFleetScaling();` |

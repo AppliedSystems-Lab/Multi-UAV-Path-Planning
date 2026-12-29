@@ -1,0 +1,4 @@
+Seed,Aircraft,Outage,Delivered,Unresolved,ClosePairs,Minimum_m,MeanResponse_s,Reused,TimeError_s,EnergyError_Wh,ClearanceError_m,Conflicts,MissedConflicts,LogsMatch
+42,3,0,9,3,0,20.9004464872604,161.015397760292,13,0,0,0,36,0,1
+48,5,0,11,1,5,18.7864886739522,196.238437968202,33,0,0,0,502,0,1
+49,5,1,11,1,5,18.2757089656171,160.033695515476,11,0,0,0,199,0,1
