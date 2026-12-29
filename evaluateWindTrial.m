@@ -91,17 +91,7 @@ bias = correlated(stream,tail,count,n,3,step,3)*biasStd;
 % e'' = 0.6*(wind - e') - 1.4*e' - 2*(e + sensor bias).
 % The acceleration correction is held constant between updates.
 forcing = [0.6*(wind+[gust zeros(n,1)]) -2*bias];
-x = zeros(n,6);
-v = zeros(n,6);
-a = zeros(n,6);
-for i = 1:n
-    a(i,:) = forcing(i,:)-2*v(i,:)-2*x(i,:);
-    if i < n
-        h = t(i+1)-t(i);
-        x(i+1,:) = x(i,:)+h*(v(i,:)+0.5*h*a(i,:));
-        v(i+1,:) = v(i,:)+h*a(i,:);
-    end
-end
+[x,v,a] = trackingOffsets(t,forcing);
 if launch > 0
     t = [0; t];
     x = [zeros(1,6); x];

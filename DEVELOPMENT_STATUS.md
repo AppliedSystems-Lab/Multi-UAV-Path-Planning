@@ -27,9 +27,43 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Moving obstacle | Yes | Event-triggered holds and detours | 100 matched straight crossings, 63 holds and 37 detours | Single crossing location | Vary the encounter geometry |
 | Delayed and noisy obstacle reports | Yes | Repeated checks at the last stop and an in-flight monitor | 82, 86 and 82 passes per 100 | 40 first reports arrived too late across the three sets | Explore earlier detection |
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
+| Closed-loop flight replay | Yes | Scripted Simulink model and MATLAB equivalent | Four matched maneuvers in each of four load, wind and force cases | Aircraft calibration and attitude dynamics | Check available control force before accepting a tracking margin |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | 152 passed after warm-up, including 21 shift tests. Two cold runs passed 151 each | First braking call exceeded its 500 ms budget on cold starts | Measure start-up latency separately from steady operation |
+| Automated tests | Partial | Yes | 156 passed both on a cold start and after warm-up, including four flight replay tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+
+## Closed-loop flight replay
+
+Run `[summary,traces] = verifyFlightReplay(SaveResults=true)` from the repository root with MATLAB and Simulink R2026a. This regenerates the [comparison](Results/Flight_replay.csv) and [figure](Results/figures/Flight_replay.png). The script creates a temporary block diagram, runs each case and closes its own model. Use `open_system(buildFlightReplayModel())` to explore the loaded gust case. The model workspace contains its inputs in `flight`.
+
+For a MATLAB-only run, use `verifyFlightReplay(UseSimulink=false)` and `assertSuccess(runtests('tests/testFlightReplay.m'))`. These exercise the same cases without loading a diagram. In the Simulink run the script checks every position, velocity, actuator output and requested acceleration against a separate MATLAB implementation of the feedback equations. All four runs agreed within an absolute tolerance of 1e-8 in the respective SI units. This checks the implementation. The prediction columns use the original, simpler planner models.
+
+### Reference and disturbances
+
+The local axes are east, north and up in metres. The aircraft starts at rest at the origin. `buildMotionProfile` limits the climb to 2 m/s, horizontal speed to 8 m/s and acceleration to 2 m/s². Each 90° turn reserves 1.5 s at 60°/s while stationary. The climb ends at 12 m after 7 s and eastbound travel starts at 9 s. An alert arrives at 15.5 s. After a fixed 0.5 s command delay, `spliceStop` replaces the rest of the 120 m eastbound leg. The reference brakes from east 40 m to 56 m by 20 s, turns and waits until 25 s, then flies 40 m north and 40 m east. A final 5 s hover brings the run to 49.5 s.
+
+The empty and 1.5 kg flights start in still air. The two remaining flights both carry 1.5 kg and see 8 m/s northward wind from 15 s inclusive to 19 s exclusive. Only the last flight has reduced control force, applied throughout the run. There is no sensor bias. The planner uses the same held wind correction as `evaluateWindTrial`, with acceleration offset `0.6 wind − 2 velocity_offset − 2 position_offset`. Payload changes the planner's energy estimate only.
+
+### Feedback and measurements
+
+Simulink runs in normal mode with the fixed-step discrete solver, a 0.1 s step and zero-order held inputs. Position, velocity and actuator states start at zero. The requested acceleration is the reference acceleration plus position error times 2 s⁻² and velocity error times 1.4 s⁻¹. Both errors use reference minus actual. The controller clips each axis to ±36 N or ±8.1 N divided by the combined mass of the 3 kg aircraft and its payload. The actuator follows this command with a 0.2 s time constant.
+
+```text
+alpha = exp(-step / 0.2)
+u_next = alpha u + (1 - alpha) clipped_command
+a = u + 0.6 (wind + reference_velocity - velocity)
+position_next = position + step velocity + 0.5 step² a
+velocity_next = velocity + step a
+```
+
+Here `u` is net control acceleration in m/s² after trim. The 0.6 s⁻¹ term models drag relative to the still-air reference. The point mass assumes gravity compensation, perfect state feedback and independent axes. A stationary turn changes the next travel direction without modelling aircraft attitude.
+
+* **Tracking** uses the largest sampled 3D distance from the reference at the same time. Saturation time counts intervals when any requested axis exceeds its limit.
+* **Delay** starts at the alert and ends at the first sample after or at the command with east acceleration at or below −1 m/s². The extra 0.2 s comes from the simulated response. The fixed command delay is separate from measured MATLAB planning time.
+* **Braking distance** measures eastward displacement from the command to the first east velocity at or below 0.1 m/s. The aircraft may still be moving north. A missing response or stop before the new leg fails the replay.
+* **Energy** starts with `estimateDeliveryEnergy` over the same climb, cruise, turn and hover intervals. For each interval, add the change in positive translational power, `mass × (max(0, u · velocity) − max(0, reference_acceleration · reference_velocity)) / 0.75` watts. Integrate left samples in seconds and divide by 3,600 for Wh. This assumes 75% efficiency and no regeneration. Both estimates share the baseline phase loads. Neither measures rotor power or battery losses.
+
+The limited case saturated for 36.1 s. The planner predicted 2.50 m peak error and the replay reached 16.80 m. The 4 m tracking allowance used for both map clearance and fleet separation needs a check against wind and available force. Braking forecasts also need to include actuator response. The largest energy difference was 0.101 Wh over this short flight. Calibrate power under load and in wind before changing reserves. These tests leave dispatch rules and reserve settings unchanged.
 
 ## Event mode validation
 

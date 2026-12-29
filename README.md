@@ -2,11 +2,38 @@
 
 I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
-The simulation now covers two connected survey areas in Budapest. You can [compare dispatch with up to 50 aircraft](#how-much-faster-is-event-mode), [replay a crossing](#can-a-drone-fly-beyond-the-original-map) or [close a flight corridor](#should-a-crossing-be-reserved-for-one-drone-at-a-time). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
+The simulation now covers two connected survey areas in Budapest. You can [test a diversion in a crosswind](#can-the-drone-stop-in-a-crosswind), [compare dispatch with up to 50 aircraft](#how-much-faster-is-event-mode) or [close a flight corridor](#should-a-crossing-be-reserved-for-one-drone-at-a-time). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
 
 ![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
+
+## Can the drone stop in a crosswind?
+
+The planner gives each drone 4 m of room to drift. I tested that allowance in Simulink by sending a drone up 12 m, turning east and asking it to brake from 8 m/s before diverting north. A four-second gust pushed it north just as it needed to stop.
+
+With the full force available, the drone stayed within **2.71 m** of its planned position. When I limited the force to 8.1 N per axis, the drone travelled only 1.26 m farther east than planned while braking, but it drifted **16.80 m** off course. It was still 7.84 m from the planned stop when the next leg began.
+
+![Simulink replay showing the diversion, tracking error, braking speed and estimated energy in the same crosswind](Results/figures/Flight_replay.png)
+
+Each pair below shows the MATLAB prediction followed by the closed-loop replay. Both use the same route, wind and payload. The last three flights carry 1.5 kg.
+
+| Flight | Peak error (m) | Eastward braking distance (m) | Alert to braking (s) | Estimated energy (Wh) |
+|---|---:|---:|---:|---:|
+| Empty, calm | 0 → 0.30 | 16 → 16.02 | 0.5 → 0.7 | 6.979 → 6.994 |
+| Loaded, calm | 0 → 0.30 | 16 → 16.02 | 0.5 → 0.7 | 8.423 → 8.445 |
+| Loaded, gust | 2.50 → 2.71 | 16 → 16.02 | 0.5 → 0.7 | 8.423 → 8.446 |
+| Same gust, limited force | 2.50 → 16.80 | 16 → 17.26 | 0.5 → 0.7 | 8.423 → 8.524 |
+
+The planner needs to check whether the loaded drone can hold its course in the expected wind before relying on that 4 m allowance. The replay adds an estimate of the work spent correcting motion to the existing power model. The extra 0.101 Wh in the hardest case is a simulation result. Real battery data is still needed to set reserves.
+
+```matlab
+[results,traces] = verifyFlightReplay(SaveResults=true);  % Simulink, regenerate the figure and CSV
+results = verifyFlightReplay(UseSimulink=false);          % MATLAB only
+open_system(buildFlightReplayModel())                     % Inspect the gust case in Simulink
+```
+
+See the [four runs](Results/Flight_replay.csv) and [model settings and measurement definitions](DEVELOPMENT_STATUS.md#closed-loop-flight-replay). The script builds the diagram in memory. It runs without a Budapest map or Unreal scene.
 
 ## How much faster is event mode?
 
@@ -591,6 +618,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 | To explore | Run |
 |---|---|
+| Compare braking and tracking in Simulink | `verifyFlightReplay()` |
 | Compare event mode against detailed flights | `verifyFleetEvents()` |
 | Connected survey and boundary crossing | `[report,fig,route,validator] = verifyDistricts();` |
 | Temporary closure and urgent crossing | `[summary,crossings,fig] = verifyCorridors();` |
@@ -625,6 +653,6 @@ assertSuccess(results);
 
 The planners and `runDeliveryMission` use **East, North, Up** coordinates in metres. The older `single_Uav_mission` script uses **North, East, Down**. To plot one of its waypoints in the scene, convert it with `enu = [ned(2), ned(1), -ned(3)]`.
 
-The RRT* experiments check route geometry against a simulated map. The stop-and-turn model treats the drone as a point and reserves time to change its 3D travel direction while stationary. The wind experiment adds a tracking offset to that reference. It assumes the same scheduled arrival times and omits attitude dynamics and actuator limits. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
+The RRT* experiments check route geometry against a simulated map. The stop-and-turn model treats the drone as a point and reserves time to change its 3D travel direction while stationary. The wind experiment adds a tracking offset to that reference. The separate [closed-loop replay](#can-the-drone-stop-in-a-crosswind) adds actuator lag and force limits. Both omit attitude dynamics. The Simulink model in `models/single_uav_unreal.slx` is an early visualization experiment. It was checked to load in R2026a and still needs a simulation run.
 
 The [development notes](DEVELOPMENT_STATUS.md) include the timing comparison and the checks I used to verify that loading the map gives the same results.
