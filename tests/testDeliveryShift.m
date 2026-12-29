@@ -19,6 +19,34 @@ tc.TestData = struct("s",s,"homes",homes,"sites",sites,"r",r, ...
     "sv",validatorOccupancyMap3D(space,Map=map,ValidationDistance=0.5));
 end
 
+function testOneAircraftAndCustomID(tc)
+d = tc.TestData;
+run = runDeliveryShift(d.s,d.sv,d.r,d.sites,d.homes(1,:),AircraftID=81);
+verifyEqual(tc,run.Orders.UAV,81)
+verifyEqual(tc,unique(run.Energy.UAV),81)
+verifyEqual(tc,run.Attempts.UAV,81)
+verifyEqual(tc,run.Minimum_m,Inf)
+verifyEmpty(tc,run.Separation)
+verifyEqual(tc,run.Summary.Utilization,run.Aircraft.Utilization)
+end
+
+function testIDsAndCruiseSpeed(tc)
+d = tc.TestData;
+args = {d.s,d.sv,d.r,d.sites,d.homes(1:2,:),'AircraftID',[42;17]};
+tie = runDeliveryShift(args{:});
+verifyEqual(tc,tie.Orders.UAV,17)
+verifyEqual(tc,tie.Separation{:,1:2},[42 17])
+fast = runDeliveryShift(args{:},CruiseSpeed=[8;4]);
+verifyEqual(tc,fast.Orders.UAV,42)
+verifyEqual(tc,fast.Orders.Dropoff_s,tie.Orders.Dropoff_s)
+hub = runDeliveryShift(args{:},Initial_Wh=[100;120],Hubs=chargingHub("A",1,1));
+verifyEqual(tc,hub.Charging.UAV(1),42)
+verifyEqual(tc,hub.Orders.UAV,17)
+verifyError(tc,@() runDeliveryShift(args{:},CruiseSpeed=[2;4;6]),"UAV:Shift:Fleet")
+verifyError(tc,@() runDeliveryShift(d.s,d.sv,d.r,d.sites,d.homes,AircraftID=[1;1;2]), ...
+    "UAV:Shift:IDs")
+end
+
 function testEarliestFeasibleDropoffAndTie(tc)
 d = tc.TestData;
 run = runDeliveryShift(d.s,d.sv,d.r,d.sites,d.homes);

@@ -1,17 +1,19 @@
 function shift = runDeliveryShift(s,sv,requests,sites,homes,options)
-%RUNDELIVERYSHIFT Dispatch released orders from three separate ENU pads.
+%RUNDELIVERYSHIFT Dispatch released orders from one ENU home pad per UAV.
 % Policy selects urgent-first or earliest-deadline-first queue ordering.
-% Both choose the earliest feasible drop-off, breaking ties by row in homes.
-% Pass Hubs=chargingHub(...) to require shared charging after landing.
+% Both choose the earliest feasible drop-off, breaking ties by aircraft ID.
+% AircraftID defaults to row numbers. Hub pads always index rows in homes.
 arguments
     s (1,1) struct
     sv (1,1) validatorOccupancyMap3D
     requests table
     sites table
-    homes (3,3) double {mustBeFinite,mustBeReal}
+    homes (:,3) double {mustBeFinite,mustBeReal,mustBeNonempty}
+    options.AircraftID (:,1) double {mustBeInteger,mustBePositive,mustBeFinite} = (1:size(homes,1))'
+    options.CruiseSpeed (:,1) double {mustBePositive,mustBeFinite} = 8
     options.Duration_s (1,1) double {mustBePositive,mustBeFinite} = 1800
     options.Battery (1,1) struct = deliveryBattery()
-    options.Initial_Wh (3,1) double {mustBeNonnegative,mustBeFinite}
+    options.Initial_Wh (:,1) double {mustBeNonnegative,mustBeFinite}
     options.Reserve_Wh (1,1) double {mustBeNonnegative,mustBeFinite}
     options.Hubs struct = struct([])
     options.Policy (1,1) string {mustBeMember(options.Policy,["urgent-first","deadline-first"])} = "urgent-first"
@@ -25,13 +27,21 @@ else
 end
 stop = options.Duration_s;
 b = options.Battery;
+n = size(homes,1);
+ids = options.AircraftID;
+if numel(ids)~=n || numel(unique(ids))~=n
+    error("UAV:Shift:IDs","Provide one unique aircraft ID per home pad.")
+end
+[~,byID] = sort(ids);
+speeds = perAircraft(options.CruiseSpeed,n);
 if ~isfield(options,"Initial_Wh")
-    options.Initial_Wh = repmat(b.Capacity_Wh,3,1);
+    options.Initial_Wh = b.Capacity_Wh;
 end
 if ~isfield(options,"Reserve_Wh")
     options.Reserve_Wh = 0.2*b.Capacity_Wh;
 end
-charge = options.Initial_Wh;
+initial = perAircraft(options.Initial_Wh,n);
+charge = initial;
 reserve = options.Reserve_Wh;
 hubs = options.Hubs;
 if ~isempty(hubs)
@@ -46,7 +56,7 @@ if any(charge>b.Capacity_Wh) || reserve>b.Capacity_Wh
 end
 % Allow 4 m drift toward each other on top of the 10 m minimum.
 required = 10+2*4;
-for k = 1:3
+for k = 1:n
     if ~corridorClear(homes(k,:),sv,4) || any(vecnorm(homes(1:k-1,:)-homes(k,:),2,2)<required)
         error("UAV:Shift:Homes","Home pads must be mapped and at least %.0f m apart.",required)
     end
@@ -55,13 +65,13 @@ for k = 1:3
 end
 [release,rejected] = deliveryRequestStream(requests,sites,sv);
 arrivals = unique(requests.Arrival_s);
-available = zeros(3,1);
-busy = zeros(3,1);
-previous = zeros(3,1);
+available = zeros(n,1);
+busy = zeros(n,1);
+previous = zeros(n,1);
 energy = table('Size',[0 9],'VariableTypes',["double","double","double","string", ...
     "double","double","string","double","double"],'VariableNames', ...
     ["UAV","Start_s","End_s","State","From_Wh","To_Wh","Hub","Port","Power_W"]);
-cache = cell(height(requests),3);
+cache = cell(height(requests),n);
 attempts = table('Size',[0 5],'VariableTypes',["double","string","double","double","string"], ...
     'VariableNames',["Time_s","RequestID","UAV","PredictedDropoff_s","Decision"]);
 now = 0;
@@ -79,7 +89,7 @@ while true
     retry = Inf;
     for row = pending(rank)'
         order = orders(row,:);
-        times = inf(3,1);
+        times = inf(n,1);
         decision = service.State;
         for k = find(service.State=="ready")'
             % Geometry and energy stay fixed across separation retries.
@@ -91,7 +101,8 @@ while true
                 trip.Pickup_m = order.Pickup_m;
                 trip.Destination_m = order.Destination_m;
                 trip.Payload_kg = order.Payload_kg;
-                p = dispatchDelivery(trip,sv,Battery=b,Initial_Wh=charge(k),Reserve_Wh=reserve);
+                p = dispatchDelivery(trip,sv,Battery=b,Initial_Wh=charge(k), ...
+                    Reserve_Wh=reserve,CruiseSpeed=speeds(k));
                 cache{row,k} = p;
             end
             if ~p.Dispatched
@@ -107,7 +118,8 @@ while true
             times(k) = now+p.Dropoff_s;
             decision(k) = "not selected";
         end
-        [drop,k] = min(times);
+        [drop,index] = min(times(byID));
+        k = byID(index);
         if isfinite(drop)
             p = cache{row,k};
             decision(k) = "assigned";
@@ -120,7 +132,7 @@ while true
             trace = flightEnergy(k,now,stop,p.Trace);
             energy = [energy;trace]; %#ok<AGROW>
             charge(k) = trace.To_Wh(end);
-            orders.UAV(row) = k;
+            orders.UAV(row) = ids(k);
             orders.Launch_s(row) = now;
             orders.Dropoff_s(row) = drop;
             orders.Landing_s(row) = available(k);
@@ -139,8 +151,8 @@ while true
             end
         end
         times(~isfinite(times)) = NaN;
-        attempts(end+1:end+3,:) = table(repmat(now,3,1),repmat(order.RequestID,3,1), ...
-            (1:3)',times,decision,VariableNames=attempts.Properties.VariableNames);
+        attempts(end+1:end+n,:) = table(repmat(now,n,1),repmat(order.RequestID,n,1), ...
+            ids,times,decision,VariableNames=attempts.Properties.VariableNames);
     end
     % The simulator advances the clock. Only release() exposes order data.
     next = min([stop;retry;change;arrivals(arrivals>now);available(available>now); ...
@@ -186,33 +198,42 @@ summary = array2table(counts,VariableNames=["Delivered","Expired","Failed","Pend
 summary.OnTime = nnz(orders.OnTime);
 summary.OnTimeRate = summary.OnTime/height(requests);
 summary.MeanWait_s = mean(orders.Wait_s,"omitnan");
-summary.Utilization = sum(busy)/(3*stop);
+summary.Utilization = sum(busy)/(n*stop);
 % Audit all accepted profiles together, including parked periods and
 % committed returns beyond the reporting cutoff.
 [minima,closest,pairs] = profileMinima(profiles);
 assert(all(minima>=required),"UAV:Shift:Separation","Shift violates the separation margin.")
 shift.Orders = removevars(orders,["Pickup_m","Destination_m"]);
 shift.Attempts = attempts;
-shift.Aircraft = table((1:3)',homes,options.Initial_Wh,charge,busy,busy/stop, ...
+shift.Aircraft = table(ids,homes,initial,charge,busy,busy/stop, ...
     VariableNames=["UAV","Home_m","Initial_Wh","Remaining_Wh","Busy_s","Utilization"]);
 shift.Energy = mergeGroundIntervals(energy);
+shift.Energy.UAV = ids(shift.Energy.UAV);
 shift.Charging = sortrows(shift.Energy(shift.Energy.State=="charging",:),"Start_s");
 if ~isempty(hubs)
     dt = energy.End_s-energy.Start_s;
-    shift.Aircraft.Queue_s = accumarray(energy.UAV,dt.*(energy.State=="queued"),[3 1]);
-    shift.Aircraft.Charging_s = accumarray(energy.UAV,dt.*(energy.State=="charging"),[3 1]);
-    shift.Aircraft.Added_Wh = accumarray(energy.UAV,max(0,energy.To_Wh-energy.From_Wh),[3 1]);
+    shift.Aircraft.Queue_s = accumarray(energy.UAV,dt.*(energy.State=="queued"),[n 1]);
+    shift.Aircraft.Charging_s = accumarray(energy.UAV,dt.*(energy.State=="charging"),[n 1]);
+    shift.Aircraft.Added_Wh = accumarray(energy.UAV,max(0,energy.To_Wh-energy.From_Wh),[n 1]);
     summary.Queue_s = sum(shift.Aircraft.Queue_s);
 end
 shift.Summary = summary;
 shift.Policy = options.Policy;
 shift.Duration_s = stop;
 shift.Reserve_Wh = reserve;
-shift.Separation = table(pairs(:,1),pairs(:,2),minima,closest, ...
+shift.Separation = table(ids(pairs(:,1)),ids(pairs(:,2)),minima,closest, ...
     VariableNames=["UAV1","UAV2","Minimum_m","ClosestTime_s"]);
-shift.Minimum_m = min(minima);
+shift.Minimum_m = min([Inf;minima]);
 shift.Required_m = required;
 shift.Profiles = profiles;
+end
+
+function values = perAircraft(values,n)
+if isscalar(values)
+    values = repmat(values,n,1);
+elseif numel(values)~=n
+    error("UAV:Shift:Fleet","Supply a scalar or one value per aircraft.")
+end
 end
 
 function log = mergeGroundIntervals(energy)

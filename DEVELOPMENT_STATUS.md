@@ -9,7 +9,7 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
-| Three-UAV delivery shift | Yes | Continuous separation and reserve checks | Four 12-order shifts without charging, nine deliveries in each | Configurable fleet size | Generalize the departure scheduler |
+| Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Shared corridor reservations | Compare opposing traffic during a temporary closure |
 | Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare partial charging strategies |
 | Dispatch policies | Yes | Urgent first and deadline first | 100 paired shifts with one added urgent order and a hub outage | Broader outage patterns and fleet sizes | Repeat the comparison as the fleet grows |
 | Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration | Compare against measured battery use |
@@ -27,7 +27,44 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 123 tests passed, including 15 shift tests and three policy comparison checks | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 133 tests passed, including 17 shift tests and eight configurable fleet checks | Timing varies on a cold start | Track first-run braking time separately |
+
+## Configurable fleet scheduling
+
+`scheduleFleet` books one flight per aircraft on routes that have already been checked against the map. This example uses a synthetic crossing in metres. Aircraft 11 stops at the origin after 6 seconds. Aircraft 32 passes through that point at 8.5 seconds.
+
+```matlab
+routes = {[-10 0 0;0 0 0;10 0 0];[0 -16 0;0 16 0]};
+jobs = table([11;32],routes,[0;0],[0;0],[2;2],[1;2], ...
+    VariableNames=["UAV","Route_m","Earliest_s","Latest_s","Speed_mps","Priority"]);
+base = scheduleFleet(jobs,1);       % 1 m minimum in this small example
+jobs.Holds = {[2 4];[]};           % add four seconds at waypoint 2
+blocked = scheduleFleet(jobs,1,Previous=base,Now_s=2);
+disp(blocked.Schedule)             % keeps the original flight
+jobs.Holds{1} = [2 0.5];
+safe = scheduleFleet(jobs,1,Previous=blocked,Now_s=3);
+disp(safe.Separation)
+```
+
+Higher numeric priority goes first. Ties use the earliest closing time, opening time and positive integer ID. Starting at the later of the opening time and the planning clock, the scheduler tries one-second increments and the exact closing time. A missing launch has a reason in `Schedule`. A deferred aircraft occupies its starting pad. This greedy search can miss a feasible combination that requires moving an earlier booking or trying a finer time step. The original `scheduleThreeUAVs` search remains the reference for minimum total delay and bounded timing errors.
+
+Replanning keeps the same aircraft and starting pads. It checks revisions to airborne flights first, preserving the motion already flown. A conflicting revision leaves the original flight in place and records the rejection. Unlaunched jobs can then be rescheduled. Both the route scheduler and the delivery shift check continuous closest approach between acceleration changes, including stationary periods and returns. The small synthetic tests independently integrate acceleration on a 1 ms grid for every pair and bound the possible gap between samples using both speed limits.
+
+`runDeliveryShift` uses one row of `homes` per aircraft. Pass `AircraftID` for stable numeric IDs and `CruiseSpeed` for horizontal limits in m/s. For speed and initial charge, use one value for everyone or a column with one value per aircraft. Hub pad numbers still index the home rows. Each order uses the mapped route from the selected home through pickup and drop-off and back. Arrival opens the launch window and the deadline closes it. A single aircraft has an empty pair table and an infinite minimum by convention.
+
+### Matched Budapest shifts
+
+The [24 runs](Results/Budapest_Fleet_Scaling.csv) reuse each 12-order workload at all four sizes. Each larger fleet keeps the previous pads and adds surveyed locations. The three-aircraft checks reproduce the published counts, waits, utilization and closest approaches for seeds 42 through 45. Seeds 46 and 47 extend that comparison. All flights kept the 18 m planned margin and 24 Wh reserve. The smallest measured gap was 18.0207 m with ten aircraft on seed 43. These are reference trajectories without wind or moving obstacles.
+
+Five and ten aircraft each scheduled every order. At 30 minutes one parcel was still in flight on each of seeds 42, 44 and 45 for both fleets. An unscheduled order has no assigned aircraft. A conflict rejection counts one candidate departure refused for separation, including retries. Runtime covers one shift from dispatch setup through the final all-pairs check. It excludes scene setup, demand generation, a warm-up mission and plotting. Timings depend on the machine.
+
+```matlab
+assertSuccess(runtests("tests"))
+baseline = verifyDeliveryShift();
+[runs,fig] = verifyFleetScaling();
+writetable(runs,"Results/Budapest_Fleet_Scaling.csv")
+exportgraphics(fig,"Results/figures/Budapest_Fleet_Scaling.png",Resolution=130)
+```
 
 ## Dispatch policy comparison
 

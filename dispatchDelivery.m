@@ -7,6 +7,7 @@ arguments
     s (1,1) struct
     sv (1,1) validatorOccupancyMap3D
     options.Battery (1,1) struct = deliveryBattery()
+    options.CruiseSpeed (1,1) double {mustBePositive,mustBeFinite} = 8
     options.Initial_Wh (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
     options.Reserve_Wh (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative}
     options.Hold_s (1,1) double {mustBeReal,mustBeFinite,mustBeNonnegative} = 0
@@ -46,7 +47,7 @@ if s.Payload_kg>b.MaxPayload_kg
     plan.Reason = "overweight";
     return
 end
-args = {'Battery',b,'Hold_s',options.Hold_s};
+args = {'Battery',b,'Hold_s',options.Hold_s,'CruiseSpeed',options.CruiseSpeed};
 try
     [base,settings] = runDeliveryMission(s,sv,args{:});
 catch err

@@ -6,6 +6,29 @@ I started this project with the [MathWorks multi-UAV path planning challenge](ht
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
+## Do ten drones deliver more than five?
+
+I ran the same six half-hour shifts with one, three, five and ten drones. Each shift had 12 orders, two pickup sites and three destinations. Every drone started with a full battery and had to make it home with at least 24 Wh. There was no charging during these shifts.
+
+**Five drones took every order.** By the 30-minute cutoff they had delivered 69 of 72 parcels, 66 on time. Three parcels were still on the way. Doubling the fleet to ten cut the average wait for takeoff from 31.8 to 28.4 seconds, but the delivery counts stayed the same.
+
+![MATLAB comparison of delivery outcomes and rejected departures for four fleet sizes in Budapest](Results/figures/Budapest_Fleet_Scaling.png)
+
+| Drones | Delivered | On time | Unscheduled | Rejected launch attempts | Mean runtime per shift |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 18 | 16 | 54 | 0 | 0.38 s |
+| 3 | 54 | 49 | 18 | 170 | 0.73 s |
+| 5 | 69 | 66 | 0 | 919 | 1.17 s |
+| 10 | 69 | 66 | 0 | 3,167 | 2.56 s |
+
+The dispatcher checks each available drone and can try the same order again. Each time a proposed flight would bring two drones within 18 m, it counts as one rejected attempt. All accepted flights kept that margin. The closest pair came within 18.02 m of each other. These results cover the [six simulated workloads](Results/Budapest_Fleet_Scaling.csv). A busier day could change how many drones earn their place.
+
+```matlab
+[runs,fig] = verifyFleetScaling();
+```
+
+For your own routes, [`scheduleFleet`](scheduleFleet.m) takes one row per aircraft. Give each drone a permanent number, a route, a launch window, a speed cap and a priority. The [worked example](DEVELOPMENT_STATUS.md#configurable-fleet-scheduling) shows how to revise a flight while another one is crossing its path.
+
 ## Which parcel gets the next drone?
 
 In one Budapest shift, a standard parcel was due at 20 minutes 48 seconds. An urgent parcel was due just 12 seconds later. The only charger had been offline for over four minutes. When a drone finally became available, it could take one of the two parcels. The other expired in the queue.

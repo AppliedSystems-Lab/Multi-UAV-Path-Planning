@@ -4,7 +4,11 @@ count = numel(profiles);
 % On the shared time intervals each vehicle has constant acceleration.
 knots = unique(vertcat(profiles.Time));
 [x,v,a] = arrayfun(@(p) statesAt(p,knots),profiles,UniformOutput=false);
-pairs = nchoosek(1:count,2);
+if count==1
+    pairs = zeros(0,2);
+else
+    pairs = nchoosek(1:count,2);
+end
 minima = zeros(size(pairs,1),1);
 closest = zeros(size(minima));
 for j = 1:size(pairs,1)
