@@ -206,3 +206,42 @@ verifyError(tc,@() runDeliveryShift(args{:},Hubs=chargingHub("A",4,1)),"UAV:Shif
 verifyError(tc,@() chargingHub("A",1,1,Outages_s=[30 20 1]),"UAV:Hub:Outage");
 verifyError(tc,@() chargingHub("A",1,2,Compatible=true),"UAV:Hub:Compatibility");
 end
+
+function testUrgentArrivalDuringOutage(tc)
+d = tc.TestData;
+% UAV 1 would finish at 120 s. Its interrupted charge ends at 180 s.
+% Two orders are then waiting and only the older one is due at 200 s.
+r = d.r([1 1],:);
+r.RequestID(2) = "U";
+r.Arrival_s(2) = 130;
+r.Priority(2) = "urgent";
+r.Deadline_s = [200;330];
+hub = chargingHub("A",1,1,Outages_s=[90 150 0]);
+args = {d.s,d.sv,r,d.sites,d.homes,'Initial_Wh',[100;24;24],'Hubs',hub,'Duration_s',210};
+priority = runDeliveryShift(args{:});
+deadline = runDeliveryShift(args{:},Policy="deadline-first");
+verifyEqual(tc,priority.Policy,"urgent-first");
+verifyEqual(tc,priority.Orders.Launch_s(2),180);
+verifyEqual(tc,priority.Orders.Status(1),"expired");
+verifyEqual(tc,deadline.Orders.Launch_s(1),180);
+verifyEqual(tc,deadline.Orders.Status(2),"pending");
+verifyEqual(tc,priority.Charging,deadline.Charging);
+verifyEqual(tc,priority.Attempts(priority.Attempts.Time_s<130,:), ...
+    deadline.Attempts(deadline.Attempts.Time_s<130,:));
+verifyFalse(tc,any(priority.Attempts.RequestID=="U" & priority.Attempts.Time_s<130));
+end
+
+function testDeadlineTieAndCommittedFlight(tc)
+d = tc.TestData;
+base = runDeliveryShift(d.s,d.sv,d.r,d.sites,d.homes,Policy="deadline-first");
+r = d.r([1 1 1],:);
+r.RequestID = ["A";"B";"U"];
+r.Arrival_s(2:3) = [5;10];
+r.Priority(3) = "urgent";
+run = runDeliveryShift(d.s,d.sv,r,d.sites,d.homes,Policy="deadline-first");
+verifyEqual(tc,run.Orders(1,:),base.Orders);
+verifyEqual(tc,run.Attempts(run.Attempts.Time_s<5,:),base.Attempts);
+atTen = run.Attempts.RequestID(run.Attempts.Time_s==10);
+verifyEqual(tc,atTen(1),"U");
+verifyEqual(tc,atTen(end),"B");
+end

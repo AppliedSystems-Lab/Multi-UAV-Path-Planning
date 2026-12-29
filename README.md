@@ -6,6 +6,37 @@ I started this project with the [MathWorks multi-UAV path planning challenge](ht
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
 
+## Which parcel gets the next drone?
+
+In one Budapest shift, a standard parcel was due at 20 minutes 48 seconds. An urgent parcel was due just 12 seconds later. The only charger had been offline for over four minutes. When a drone finally became available, it could take one of the two parcels. The other expired in the queue.
+
+I replayed 100 simulated shifts with the same orders, starting batteries and outage under each rule. **Urgent first** puts urgent parcels ahead of standard ones. **Deadline first** takes the earliest deadline across the queue. Both rules keep flights already underway.
+
+![Outcomes for the added urgent request, all urgent requests and standard orders across 100 matched Budapest shifts](Results/figures/Budapest_Dispatch_Policies.png)
+
+| Across 1,300 orders per policy | Urgent first | Deadline first |
+|---|---:|---:|
+| Added urgent requests delivered, out of 100 | 61 | 47 |
+| Added urgent requests on time | 6 | 4 |
+| All urgent orders delivered, out of 346 | 226 | 195 |
+| Standard orders delivered, out of 954 | 656 | 688 |
+| Total delivered on time | 619 | 611 |
+| Unserved orders | 418 | 417 |
+| Flight energy per delivery | 27.43 Wh | 27.47 Wh |
+| Reserve breaches | 0 | 0 |
+
+The rules changed who got served. Urgent first completed **31 more urgent deliveries** and **32 fewer standard deliveries**. In the 47 shifts where both rules delivered the added urgent parcel, it arrived at exactly the same time. Giving it priority helped it get a flight in 14 more shifts, but it still missed its three-minute deadline in most runs.
+
+To inspect the example above, replay seed 45. Omit the seed to run all 100 pairs.
+
+```matlab
+[runs,orders] = compareDispatchPolicies(45);
+[summary,pairs,fig] = summarizeDispatchPolicies(runs,orders);
+disp(summary)
+```
+
+The [experiment notes](DEVELOPMENT_STATUS.md#dispatch-policy-comparison) explain how the timing averages account for unserved orders. The [summary](Results/Budapest_Policy_Summary.csv), [paired differences](Results/Budapest_Policy_Pairs.csv), [shift results](Results/Budapest_Policy_Runs.csv) and [order log](Results/Budapest_Policy_Orders.csv) are available without rerunning MATLAB.
+
 ## What happens when three drones share a charger?
 
 I ran the same 12 Budapest orders with one charging port, then two. With one port the drones spent a combined **11.43 minutes** waiting to plug in. The second port cleared the queue and the fleet delivered one more parcel within the 30-minute shift.

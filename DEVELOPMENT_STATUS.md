@@ -9,8 +9,9 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Fixed single-UAV mission | Yes | Yes | Completed 160.00 s headlessly | Mission metrics and automated assertions | Record final position and trajectory-continuity checks |
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
-| Three-UAV delivery shift | Yes | Continuous separation and reserve checks | Four 12-order shifts without charging, nine deliveries in each | Alternative dispatch policies | Compare urgent order handling during outages |
-| Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare dispatch policies with identical outages |
+| Three-UAV delivery shift | Yes | Continuous separation and reserve checks | Four 12-order shifts without charging, nine deliveries in each | Configurable fleet size | Generalize the departure scheduler |
+| Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare partial charging strategies |
+| Dispatch policies | Yes | Urgent first and deadline first | 100 paired shifts with one added urgent order and a hub outage | Broader outage patterns and fleet sizes | Repeat the comparison as the fleet grows |
 | Delivery energy | Yes | Configurable phase and payload model | Constant power, four Budapest trips, interrupted hold and payload limit | Aircraft calibration | Compare against measured battery use |
 | Dispatch and diversion | Yes | Reserve checks at stops | Nine Budapest cases including a deliberately low reading | Continuous monitoring between stops | Test disruptions during a fleet shift |
 | Interactive logistics demo | Yes | Unverified | Static analysis only | Manual check of the four map selections | Use `mission` for interactive flights |
@@ -26,7 +27,44 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | All 118 tests passed, including 13 shift tests | Timing varies on a cold start | Track first-run braking time separately |
+| Automated tests | Partial | Yes | All 123 tests passed, including 15 shift tests and three policy comparison checks | Timing varies on a cold start | Track first-run braking time separately |
+
+## Dispatch policy comparison
+
+The Budapest experiment uses demand seeds 42 through 141. Each pair starts with the same 12 generated requests, three 120 Wh batteries, mapped home pads, 24 Wh reserves and one 600 W port. The South hub loses charging power from 850 s until 1100 s. At 1080 s the simulator releases one additional 0.5 kg urgent order from P1 to D3, due at 1260 s. Each run continues to 2500 s so the last booking can finish its return. All 1,300 orders per policy either reached drop-off or expired.
+
+`runDeliveryShift` keeps `Policy="urgent-first"` as the default. It ranks the urgent class first and uses the earliest deadline within each class. `Policy="deadline-first"` ranks all deadlines together and uses priority to break ties. Both then use arrival and ID, choose the earliest feasible drop-off and preserve every launched flight through landing. Decisions use released orders only. Each new arrival or change in charger availability causes another review of pending work.
+
+| Metric | Urgent first | Deadline first |
+|---|---:|---:|
+| Delivered / unserved | 882 / 418 | 883 / 417 |
+| Added urgent order delivered / on time | 61 / 6 | 47 / 4 |
+| Mean response for the added order (s) | 246.43 | 253.49 |
+| Mean response across all urgent deliveries (s) | 190.64 | 187.26 |
+| Mean lateness across standard deliveries (s) | 16.52 | 19.33 |
+| Unserved urgent / standard orders | 120 / 298 | 151 / 266 |
+| Flight energy per completed delivery (Wh) | 27.43 | 27.47 |
+| Reserve breaches | 0 | 0 |
+| Minimum planned separation (m) | 18.04 | 18.04 |
+
+Response runs from arrival to completed drop-off. Lateness is zero for an on-time delivery and otherwise counts seconds past the deadline. The table averages over delivered orders only. Unserved requests have missing response and lateness. Energy includes the flight home, service stops and turns. Each completed flight's minimum charge occurs at landing, before any recharge.
+
+The paired CSV reports urgent first minus deadline first for each seed. It compares times on shared deliveries using the seed and request ID. Across 194 shared urgent deliveries, mean response was unchanged. For the 656 shared standard deliveries, urgent first reduced mean lateness by 0.07 s. These averages weight each shared delivery equally. The larger differences in the table reflect which orders the fleet served. Both policies delivered the added order in 47 shifts, only urgent first delivered it in 14 and neither did in 39. In 99 of the 100 pairs both rules delivered the same total number of orders.
+
+For the first seed, the experiment also runs each rule without the outage and without the extra request. It checks earlier dispatch attempts and committed trips before each event. The comparison rejects missing pairs, changes to order inputs and inconsistent shift totals. This experiment varies demand while holding the outage and urgent arrival times fixed. It does not estimate reliability under other outage patterns.
+
+```matlab
+assertSuccess(runtests("tests"))
+[runs,orders] = compareDispatchPolicies();  % use [42 45] for a short replay
+[summary,pairs,fig] = summarizeDispatchPolicies(runs,orders);
+writetable(runs,"Results/Budapest_Policy_Runs.csv")
+writetable(orders,"Results/Budapest_Policy_Orders.csv")
+writetable(summary,"Results/Budapest_Policy_Summary.csv")
+writetable(pairs,"Results/Budapest_Policy_Pairs.csv")
+exportgraphics(fig,"Results/figures/Budapest_Dispatch_Policies.png",Resolution=130)
+```
+
+For a quick analysis of the saved runs, load the two input tables with `readtable` and `TextType="string"` before calling `summarizeDispatchPolicies`. Omit the third output to skip the figure.
 
 ## Shared charging and turnaround
 
@@ -71,7 +109,7 @@ exportgraphics(fig,"Results/figures/Budapest_Depot_Charging.png",Resolution=130)
 
 ## Three-UAV delivery shift
 
-The simulator releases orders at their arrival times. Within each batch of pending work, urgent orders come first. Earlier deadlines, arrival times and request IDs break ties in that order. For each request, the dispatcher checks every idle aircraft and selects the earliest feasible drop-off. Equal drop-off times favour the lower UAV number. A blocked order can wait while another launches.
+The simulator releases orders at their arrival times. Under the default policy, urgent orders come first. Earlier deadlines, arrival times and request IDs break ties in that order. For each request, the dispatcher checks every idle aircraft and selects the earliest feasible drop-off. Equal drop-off times favour the lower UAV number. A blocked order can wait while another launches.
 
 Each aircraft starts on its own surveyed pad with 120 Wh and must keep 24 Wh through landing. There is no charging or turnaround delay. The dispatcher checks the entire trip with `dispatchDelivery` before launch. It computes continuous closest approach against the other aircraft, including parked periods and both return flights. The planned minimum is 18 m, allowing 4 m drift on each side of the 10 m threshold. These runs use reference trajectories without wind or moving obstacles.
 

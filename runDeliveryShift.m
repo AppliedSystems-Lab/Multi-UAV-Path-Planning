@@ -1,7 +1,7 @@
 function shift = runDeliveryShift(s,sv,requests,sites,homes,options)
 %RUNDELIVERYSHIFT Dispatch released orders from three separate ENU pads.
-% Urgent first, then deadline, arrival and ID. Among idle feasible UAVs
-% choose the earliest drop-off, breaking ties by row in homes.
+% Policy selects urgent-first or earliest-deadline-first queue ordering.
+% Both choose the earliest feasible drop-off, breaking ties by row in homes.
 % Pass Hubs=chargingHub(...) to require shared charging after landing.
 arguments
     s (1,1) struct
@@ -14,6 +14,14 @@ arguments
     options.Initial_Wh (3,1) double {mustBeNonnegative,mustBeFinite}
     options.Reserve_Wh (1,1) double {mustBeNonnegative,mustBeFinite}
     options.Hubs struct = struct([])
+    options.Policy (1,1) string {mustBeMember(options.Policy,["urgent-first","deadline-first"])} = "urgent-first"
+end
+if options.Policy=="urgent-first"
+    keys = ["Priority","Deadline_s","Arrival_s","RequestID"];
+    directions = ["descend","ascend","ascend","ascend"];
+else
+    keys = ["Deadline_s","Priority","Arrival_s","RequestID"];
+    directions = ["ascend","descend","ascend","ascend"];
 end
 stop = options.Duration_s;
 b = options.Battery;
@@ -66,8 +74,8 @@ while true
     end
     [service,change] = depotStep(hubs,now,available,charge,b.Capacity_Wh,previous);
     pending = find(orders.Status=="pending");
-    [~,rank] = sortrows(orders(pending,:),["Priority","Deadline_s","Arrival_s","RequestID"], ...
-        ["descend","ascend","ascend","ascend"]);
+    % Only released, unassigned work can change position at an event.
+    [~,rank] = sortrows(orders(pending,:),keys,directions);
     retry = Inf;
     for row = pending(rank)'
         order = orders(row,:);
@@ -197,6 +205,7 @@ if ~isempty(hubs)
     summary.Queue_s = sum(shift.Aircraft.Queue_s);
 end
 shift.Summary = summary;
+shift.Policy = options.Policy;
 shift.Duration_s = stop;
 shift.Reserve_Wh = reserve;
 shift.Separation = table(pairs(:,1),pairs(:,2),minima,closest, ...

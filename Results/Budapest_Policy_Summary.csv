@@ -1,0 +1,3 @@
+Policy,Shifts,Requests,Delivered,Unserved,OnTime,InjectedDelivered,InjectedOnTime,InjectedResponse_s,UrgentDelivered,UrgentUnserved,UrgentResponse_s,OrdinaryDelivered,OrdinaryUnserved,OrdinaryLateness_s,WhPerDelivery,ReserveBreaches,MinSeparation_m
+urgent-first,100,1300,882,418,619,61,6,246.425187090201,226,120,190.639563702381,656,298,16.523279478256,27.4323278864158,0,18.0384296876294
+deadline-first,100,1300,883,417,611,47,4,253.490592064287,195,151,187.258592329246,688,266,19.3293824860211,27.4685795991076,0,18.0384296876294
