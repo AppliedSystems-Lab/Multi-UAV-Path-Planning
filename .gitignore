@@ -30,6 +30,10 @@ codegen/
 *.slxc
 /cache/budapest/
 /cache/pecs/
+/cache/*/region-*.mat
+
+# Local MATLAB video exports and release bundles
+/output/
 
 # Cloud based storage dotfile
 .MATLABDriveTag

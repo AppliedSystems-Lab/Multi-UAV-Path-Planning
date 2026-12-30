@@ -34,7 +34,15 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Fleet recovery | Experimental | Local launch restrictions and loaded returns to home | 18 matched shifts, 234 order outcomes and two detailed replays | Continuous rerouting and obstacle checks on disturbed paths | Test independent seeds with heavier traffic |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | 170 passed, including city input and boundary checks | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+| Automated tests | Partial | Yes | 172 passed, including custom city configuration and boundary checks | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+
+## Release replay
+
+Run `replayFleetPeak(Record=true)` from the project root to write the video, peak frame, 2,000 order records and 640 frame measurements to `output`. The default seed 24064 had the highest simultaneous booking count in the 100-day study. The busiest instant was 18:19:30, with 12 active bookings and 1,484 deliveries completed so far. The fleet finished with 1,987 deliveries, including 1,972 on time.
+
+The replay evaluates the same piecewise acceleration profiles used by the scheduler every 0.25 simulated seconds and encodes 20 frames per second. It shows the first peak with 80 seconds of context on each side. The nearest pair in the peak frame was 26.51 m apart. The full-day continuous audit found a minimum of 18 m earlier in the day. The two measurements refer to different times. The flight symbols are enlarged for visibility.
+
+The release check compared all 32 deterministic daily fields with the [archived row](Results/Budapest_Days.csv), decoded the full recording and reconciled active bookings and completed deliveries at each frame against the exported order ledger. The custom configuration example also reproduced 1,977 deliveries and 1,960 on time for the five-aircraft-per-hub run of seed 25001 in Pécs.
 
 ## Budapest and Pécs
 

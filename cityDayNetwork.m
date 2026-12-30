@@ -1,4 +1,4 @@
-function [networks,info] = cityDayNetwork(config)
+function [networks,info,scene] = cityDayNetwork(config)
 %CITYDAYNETWORK Check the survey and build the same mission model in any city.
 % Site elevations are offsets from terrain at the origin in the ENU frame.
 r = config.Region;
@@ -8,11 +8,9 @@ locations = [reshape(permute(config.Hubs,[1 3 2]),[],3);config.Pads];
 assert(all(locations-4>=limits(:,1)' & locations+4<=limits(:,2)','all'), ...
     "UAV:City:Bounds","A site crosses the survey boundary.")
 [map,h,scene,~,info] = citySurvey(r,ExpectedSHA256=config.BuildingSHA256);
-[x,y] = ndgrid(r.Bounds_m(1,1):50:r.Bounds_m(1,2),r.Bounds_m(2,1):50:r.Bounds_m(2,2));
-terrain = arrayfun(@(e,n) terrainHeight(scene,e,n),x,y);
 info.Ground_m = h;
-info.TerrainRange_m = [min(terrain,[],'all') max(terrain,[],'all')];
-assert(all(isfinite(terrain),'all') && abs(h-config.OriginGround_m)<0.05 && ...
+info.TerrainRange_m = surveyTerrainRange(scene,r);
+assert(abs(h-config.OriginGround_m)<0.05 && ...
     all(abs(info.TerrainRange_m-config.TerrainRange_m)<0.05), ...
     "UAV:City:Terrain","Terrain coverage or elevation differs from the city configuration.")
 bounds = limits+[0;0;h];

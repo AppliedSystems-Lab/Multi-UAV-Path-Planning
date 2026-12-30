@@ -68,6 +68,24 @@ c.Hubs(1,2,2) = c.Region.Bounds_m(2,1)+3;
 verifyError(tc,@() cityDayNetwork(c),"UAV:City:Bounds")
 end
 
+function testNewCityAssignments(tc)
+c = logisticsCity("Pecs");
+for invalid = [1 9]
+    d = c.Destination;
+    d(1,2) = invalid;
+    verifyError(tc,@() configureCity("Example",c.Region,c.Hubs,c.Pads,d),"UAV:City:Destinations")
+end
+end
+
+function testNewCityFlightBounds(tc)
+c = logisticsCity("Budapest");
+args = {"Example",c.Region,c.Hubs,c.Pads,c.Destination};
+verifyError(tc,@() configureCity(args{:},Cruise_m=30),"UAV:City:Cruise")
+verifyError(tc,@() configureCity(args{:},Cruise_m=77),"UAV:City:Cruise")
+args{3}(1,3) = 8;
+verifyError(tc,@() configureCity(args{:}),"UAV:City:Bounds")
+end
+
 function testGeographicBoundsAndTracks(tc)
 origin = [47.5 19 0];
 g = [47.499 47.501 18.998 19.002];
