@@ -1,5 +1,8 @@
 * text=auto
 
+# Preserve the exact bytes recorded in the city configurations.
+Geo_data/*.osm text eol=lf
+
 *.fig binary
 *.mat binary
 *.mdl binary diff merge=mlAutoMerge

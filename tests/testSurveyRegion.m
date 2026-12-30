@@ -27,6 +27,47 @@ verifyEqual(tc,lla2enu(lla,r.Origin,"ellipsoid"),xyz,AbsTol=1e-5)
 verifyGreaterThan(tc,min(diff(lla(:,2))),0)
 end
 
+function testMatchedCityInputs(tc)
+b = logisticsCity("Budapest");
+p = logisticsCity("Pecs");
+verifyEqual(tc,b.Region,surveyRegion(EastEdges_m=[-150 150 450]))
+verifyEqual(tc,p.Region.Origin,[46.0725 18.2110 0])
+verifyEqual(tc,p.Region.Bounds_m,b.Region.Bounds_m)
+verifyEqual(tc,p.Region.Path_m,b.Region.Path_m)
+verifyNotEqual(tc,p.Region.Buildings,b.Region.Buildings)
+verifyNotEqual(tc,p.BuildingSHA256,b.BuildingSHA256)
+verifyEqual(tc,p.Destination,b.Destination)
+verifyEqual(tc,p.Hubs(:,3),b.Hubs(:,3))
+verifyEqual(tc,p.Pads(:,3),b.Pads(:,3))
+verifyNotEqual(tc,p.Hubs(:,1:2),b.Hubs(:,1:2))
+for c = [b p]
+    verifyEqual(tc,c.Version,1)
+    xyz = [c.Hubs;c.Pads]+[0 0 c.OriginGround_m];
+    bounds = c.Region.Bounds_m;
+    verifyTrue(tc,all(xyz(:,1:2)-4>=bounds(:,1)' & xyz(:,1:2)+4<=bounds(:,2)','all'))
+    lla = enu2lla(xyz,c.Region.Origin,"ellipsoid");
+    verifyEqual(tc,lla2enu(lla,c.Region.Origin,"ellipsoid"),xyz,AbsTol=1e-5)
+end
+end
+
+function testRejectWrongCityInputs(tc)
+b = logisticsCity("Budapest");
+p = logisticsCity("Pecs");
+verifyError(tc,@() citySurvey(p.Region,ExpectedSHA256=b.BuildingSHA256),"UAV:Survey:Source")
+p.Region.Buildings = b.Region.Buildings;
+verifyError(tc,@() citySurvey(p.Region),"UAV:Survey:Extent")
+end
+
+function testSiteClearanceAtBoundary(tc)
+c = logisticsCity("Pecs");
+c.Pads(1,1) = c.Region.Bounds_m(1,2)-3;
+verifyError(tc,@() cityDayNetwork(c),"UAV:City:Bounds")
+c = logisticsCity("Budapest");
+c.Hubs(:,:,2) = c.Hubs;
+c.Hubs(1,2,2) = c.Region.Bounds_m(2,1)+3;
+verifyError(tc,@() cityDayNetwork(c),"UAV:City:Bounds")
+end
+
 function testGeographicBoundsAndTracks(tc)
 origin = [47.5 19 0];
 g = [47.499 47.501 18.998 19.002];

@@ -10,7 +10,8 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
 | Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Larger workloads | Increase concurrent demand |
-| Full-day benchmark | Yes | Fixed routes, shared hub pads, charging and resumable days | 100 days, 200,000 orders and 100 detailed encounter replays | Ground movements and field demand | Check how results transfer to another survey |
+| Full-day benchmark | Yes | Fixed routes, shared hub pads, charging and resumable days | 100 days, 200,000 orders and 100 detailed encounter replays | Ground movements and field demand | Compare with measured arrival patterns |
+| City comparison | Yes | Shared survey, routing and dispatch in Budapest and Pécs | 600 days, 30 routes and six closest encounter replays | Measured building heights and local demand | Repeat with several site layouts in each city |
 | Infrastructure comparison | Yes | Hub placement, available charging ports and fleet size | 26 designs, fresh workloads and a hub outage | Measured costs and transfer between hubs | Check sensitivity to different demand patterns |
 | Event mode | Yes | Reuse validated flights and skip distant parked peers | Detailed replays and process peaks for 10, 25 and 50 available aircraft | Sustained high traffic | Repeat under disruptions |
 | Shared flight corridors | Yes | Exclusive segment bookings, closures and priority changes | Six matched Budapest replays including opposing traffic and an airborne hold | Detours when no stop is available | Compare multiple connected crossings |
@@ -33,7 +34,45 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Fleet recovery | Experimental | Local launch restrictions and loaded returns to home | 18 matched shifts, 234 order outcomes and two detailed replays | Continuous rerouting and obstacle checks on disturbed paths | Test independent seeds with heavier traffic |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | 167 passed, including seven scheduler and infrastructure tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+| Automated tests | Partial | Yes | 170 passed, including city input and boundary checks | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+
+## Budapest and Pécs
+
+Run these commands from the project root in MATLAB R2026a with UAV Toolbox, Navigation Toolbox and access to the `gmted2010` terrain data.
+
+```matlab
+c = logisticsCity("Pecs");                 % inspect the version 1 inputs
+[net,info] = cityDayNetwork(c);            % validate one network
+[summary,daily,coverage,sites] = compareCities();
+assertSuccess(runtests("tests"))
+```
+
+`compareCities()` builds both networks itself. Pass a count between 1 and 99 to run fewer days without writing the tables or figure. Each city has its own survey and day results under `cache/budapest` or `cache/pecs`. To rescan a city, run `citySurvey(c.Region,ExpectedSHA256=c.BuildingSHA256,ForceRebuild=true)` before the comparison.
+
+### Survey and coordinate checks
+
+[Both configurations](logisticsCity.m) use two adjoining tiles from −150 to 450 m east and −150 to 150 m north. The WGS84 origins are 47.507014315° N, 19.047183801° E in Budapest and 46.0725° N, 18.2110° E in Pécs, both at altitude zero. Site offsets and the 40 m cruise offset are relative to terrain at each origin. The [site export](Results/City_sites.csv) gives ENU positions, local terrain and converted geographic coordinates. These are virtual service points.
+
+The builder checks extract bounds and SHA-256, imports building meshes and samples terrain every 50 m at 91 grid points. The origin and sampled elevation extremes must match the configuration within 5 cm. Round trips through geographic coordinates for sites, motion knots and survey corners had errors below 0.00001 m. That measures numerical consistency only. The site and flight checks include a 4 m margin inside the planning volume. The mission planner also checks the swept corridor against the inflated map, treating unknown space as blocked.
+
+| Survey | Sampled terrain (m up) | Building meshes | Cruise layer (m up) | Free (m²) | Occupied (m²) | Unknown (m²) |
+|---|---:|---:|---:|---:|---:|---:|
+| Budapest | 147.92–160.94 | 58 | 196.5 | 158,292 | 2,226 | 19,482 |
+| Pécs | 175.74–190.74 | 130 | 224.5 | 161,823 | 0 | 18,177 |
+
+The [survey results](Results/City_surveys.csv) count free and occupied cells as known in the 1 m layer containing cruise altitude. Buildings below that layer can still block approaches. In Pécs the first candidate for hub 3 at (140, −40) m failed clearance on the route to pad 2. Moving the hub 20 m north cleared all three routes without changing the margin.
+
+The [Budapest](Geo_data/budapest.osm) and [Pécs](Geo_data/Pecs.osm) extracts are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the Open Database License. Across the complete extracts, 479 of 962 Budapest ways tagged `building` had a `height` or `building:levels` tag, compared with 139 of 2,695 in Pécs. Those counts include areas beyond the surveys and exclude relations. MATLAB imports heights in automatic mode. Missing tags, terrain interpolation and differences in survey visibility limit comparisons of real obstacle density.
+
+### Matched workloads
+
+Each city used seeds 25001–25100 for 20 drones with 10 ports, 25 with 10 and 30 with 15. The existing `runBudapestDay` scheduler takes all flight geometry from the supplied network. Every day uses 2,000 identical requests across designs, including 100 urgent requests. The comparison checks IDs, arrival times, deadlines, priority, mass, hub and route against the seeded generator. The five hubs have the same assignments to eight pads. Each city uses the same slot duration, priority rules, reserve and charging policy. There are no outages, wind or tracking disturbances in this experiment.
+
+All 600 days passed the map, separation and reserve checks. The minimum nominal separation was 18 m. The detailed planner replayed the closest pair for each city and design. All 300 Budapest days matched the corresponding fresh reference days in the [infrastructure experiment](Results/Budapest_Infrastructure_Days.csv) across all 16 shared daily fields within 0.0000001.
+
+For 25 drones and 10 ports, Budapest completed 197,858 of 200,000 orders and Pécs completed 197,567. The mean paired difference was 2.91 deliveries per day in favour of Budapest. An approximate 95% interval using 1.96 standard errors of the 100 daily differences runs from 2.20 to 3.62. This captures variation across demand seeds only. The 15 round trips averaged 282.73 m in Budapest and 292.66 m in Pécs with equal weight per route. Site placement changes both length and crossing conflicts, so the gap cannot be attributed to terrain alone.
+
+The [summary](Results/City_transfer.csv) reports daily means, pooled delivery coverage, minimum separation and mean route length. The [daily table](Results/City_transfer_days.csv) retains each seed for paired comparisons.
 
 ## Infrastructure comparison
 

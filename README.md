@@ -2,11 +2,38 @@
 
 I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
-The simulation now covers two connected survey areas in Budapest. You can [compare fleet sizes and hub locations](#how-many-drones-and-chargers-do-the-five-hubs-need), [run a full day with 100 drones](#how-many-orders-can-the-fleet-deliver-in-a-day) or [follow a fleet through a disruption](#how-does-one-diversion-affect-the-rest-of-the-fleet). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks the remaining comparison with Pécs.
+The same planner now runs in **Budapest and Pécs**. You can [compare the two cities](#does-the-same-fleet-work-in-pécs), [try different fleet sizes and hub locations](#how-many-drones-and-chargers-do-the-five-hubs-need), [run a full day with 100 drones](#how-many-orders-can-the-fleet-deliver-in-a-day) or [follow a fleet through a disruption](#how-does-one-diversion-affect-the-rest-of-the-fleet). The [project roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) links the experiments.
 
 ![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
+
+## Does the same fleet work in Pécs?
+
+I took the five hubs, 25 drones and 10 charging ports from the Budapest experiment and gave them the same 2,000 orders a day in Pécs. Over 100 matched days, the fleet delivered **2.91 fewer orders per day in Pécs**. Adding five more drones and five ports gained only 0.62 deliveries a day there and 0.52 in Budapest.
+
+![MATLAB survey maps showing the two route networks, with unserved orders and launch waits for three fleet sizes](Results/figures/City_transfer.png)
+
+The maps show one layer at cruising height. Light areas were free, dark areas were occupied and grey areas remained unknown. The planner checked the full flight through the 3D map, including the climb and descent. All 15 routes in each city passed the 4 m clearance check.
+
+| 25 drones and 10 ports | Budapest | Pécs |
+|---|---:|---:|
+| Cruise layer mapped | 89.18% | 89.90% |
+| Mean round trip across 15 routes | 282.7 m | 292.7 m |
+| Delivered by midnight per day | 1,978.58 | 1,975.67 |
+| Share of orders delivered | 98.93% | 98.78% |
+| On time per day | 1,953.55 | 1,949.22 |
+| Energy per day | 33.62 kWh | 33.91 kWh |
+
+Each survey covers just 600 × 300 m. I placed the virtual hubs and pads where the mapped routes cleared obstacles. That changed the travel distances and where flights crossed. Fewer buildings in the Pécs extract had height information, so the simulated skyline is less certain there. These results describe the two layouts under synthetic demand. A citywide forecast would need actual order locations and better building measurements.
+
+From the project root, run the following in MATLAB. The first run builds both surveys and can take several minutes.
+
+```matlab
+[summary,daily,coverage,sites] = compareCities();
+```
+
+Use `compareCities(1)` for a single day per design without replacing the published files. See the [fleet comparison](Results/City_transfer.csv), [daily results](Results/City_transfer_days.csv), [survey coverage](Results/City_surveys.csv), [site coordinates](Results/City_sites.csv) and [input checks](DEVELOPMENT_STATUS.md#budapest-and-pécs).
 
 ## How many drones and chargers do the five hubs need?
 
@@ -681,7 +708,7 @@ The [v1 summary](Results/Budapest_Benchmark_v1_Summary.csv) also includes the ea
 
 ## Run it in MATLAB
 
-I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The scripts use the included `Geo_data/budapest.osm` and the `gmted2010` terrain source.
+I tested the scripts with **MATLAB R2026a Update 3**, **UAV Toolbox**, and **Navigation Toolbox**. Open `MATLAB.prj` or start MATLAB in the repository root. The surveys use the bundled `Geo_data/budapest.osm` and `Geo_data/Pecs.osm` extracts and MATLAB's `gmted2010` terrain source.
 
 ```matlab
 Multi_UAV_Planner
@@ -712,6 +739,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 | To explore | Run |
 |---|---|
+| Run matched days in Budapest and Pécs | `compareCities()` |
 | Compare hub locations, fleet size and chargers | `compareBudapestInfrastructure()` |
 | Reproduce 100 full days of deliveries | `benchmarkBudapestDay()` |
 | Follow the fleet through four disruptions | `verifyFleetRecovery(48)` |
@@ -730,7 +758,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 The first time you run `Autonomous_Planner` or `Multi_UAV_Planner`, MATLAB flies the survey and saves the inflated occupancy map in `cache/budapest/occupancy.mat`. Both scripts use that file, even after you restart MATLAB. The multi-UAV tracking experiment caches its additional scans separately in `cache/budapest/occupancy-cross.mat`. You can change delivery points, RRT* seeds or departure times without flying the surveys again.
 
-Each run still creates the scene and checks the terrain geometry and OpenStreetMap file. Changes to either, the region settings, MATLAB version, survey code, map resolution or inflation radius trigger a fresh survey. The cache key includes the contents of both `budapestSurvey.m` and `surveyRegion.m`. The two-tile run uses `cache/budapest/region-2x1.mat`, so it leaves the original and supplemental maps in place.
+Each run still creates the scene and checks the terrain geometry and OpenStreetMap file. Changes to either, the region settings, MATLAB version, survey code, map resolution or inflation radius trigger a fresh survey. The cache key includes the contents of both `citySurvey.m` and `surveyRegion.m`. The two-tile maps live in `cache/budapest/region-2x1.mat` and `cache/pecs/region-2x1.mat`, separate from the original and supplemental scans.
 
 ```matlab
 disp(cacheInfo)                       % after either planner, see Hit, File and Seconds
