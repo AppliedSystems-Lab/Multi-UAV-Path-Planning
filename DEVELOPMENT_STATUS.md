@@ -10,6 +10,7 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
 | Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Larger workloads | Increase concurrent demand |
+| Full-day benchmark | Yes | Fixed routes, shared hub pads, charging and resumable days | 100 days, 200,000 orders and 100 detailed encounter replays | Ground movements, disturbances and field demand | Compare infrastructure with matched demand |
 | Event mode | Yes | Reuse validated flights and skip distant parked peers | Detailed replays and process peaks for 10, 25 and 50 available aircraft | Sustained high traffic | Repeat under disruptions |
 | Shared flight corridors | Yes | Exclusive segment bookings, closures and priority changes | Six matched Budapest replays including opposing traffic and an airborne hold | Detours when no stop is available | Compare multiple connected crossings |
 | Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare partial charging strategies |
@@ -31,7 +32,34 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Fleet recovery | Experimental | Local launch restrictions and loaded returns to home | 18 matched shifts, 234 order outcomes and two detailed replays | Continuous rerouting and obstacle checks on disturbed paths | Test independent seeds with heavier traffic |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | 160 passed, including 25 shift tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+| Automated tests | Partial | Yes | 164 passed, including four full-day scheduler tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+
+## Full-day Budapest benchmark
+
+Run `[days,intervals,example] = benchmarkBudapestDay()` from the repository root. The [scenario record](Results/Budapest_Day.json) includes coordinates, battery settings, seeds, workstation, toolboxes and pilot results. The connected survey spans east −150 to 450 m and north −150 to 150 m in the original Budapest ENU frame. It covers 0.18 km². The experiment scales the number of orders within that footprint.
+
+### Pilot, runtime and restart
+
+The one-hour pilot uses seed 9000, 100 requests, ten aircraft and one charging port at each hub. The dispatcher delivered 87 orders, 77 on time. Thirteen expired and six aircraft visits incurred 3.73 minutes of total charger waiting. The pilot compresses the demand curve into one hour. Its fleet and workload differ from the 24-hour study.
+
+The published run used MATLAB R2026a Update 3 on Windows with an Intel Core 7 240H, 16 logical processors and 31.7 GiB of visible RAM. With the survey cached, setup took 7.02 s. From setup through the pilot, 100 new days, detailed replays and checkpoint writes, the study took 15.68 s. This excludes MATLAB startup and final figure and CSV export. The process peaked at 2,249 MiB through that point. Scheduling and auditing the 100 days took 4.34 s in total and replaying the closest encounters took 1.82 s. The [daily rows](Results/Budapest_Days.csv) record these stages separately. Windows peak memory includes earlier work in that MATLAB process.
+
+Each completed day saves its order ledger, summary and replay under `cache/budapest/days`. The runner writes a temporary file before replacing a checkpoint. It checks the network, model sources and environment before reuse. Repeating the command resumes missing days. Use `benchmarkBudapestDay(24001:24100,Resume=false)` to recompute the full study. A failed day is logged in the cache and prevents replacement of the published study. All 100 days completed. A repeat produced the same daily outcomes and closest pairs, and a three-day restart reused all three checkpoints.
+
+### Workload and decisions
+
+* Each day starts empty with 20 fully charged aircraft and four independent 600 W ports at each of five hubs. A single shared pad per hub serves pickup and landing. Ground storage, tow time and transfers between pads and chargers are outside the geometry model.
+* `budapestDayOrders` uses an independent seeded stream, a fixed hourly demand curve and uniform arrivals within each selected hour. It draws one of 15 routes uniformly and a payload from 0.2 to 2 kg in 0.1 kg increments. Exactly 100 requests per day have a 180 s deadline. The other 1,900 have 480 s.
+* Each hub serves three destinations. `runDeliveryMission` validates every round trip on the inflated map with 4 m of additional clearance. The cruise speed cap is 8 m/s, vertical speed is 2 m/s, acceleration is 2 m/s² and turns take 1 s per 60°. Pickup takes 10 s and handoff takes 15 s. Aircraft return to their own hub.
+* Every 10 s the dispatcher considers released orders in urgent-first order, breaking ties by arrival and ID. It chooses the longest available aircraft at the pickup hub. An unlaunched order expires at its deadline. A blocked request can retry at the next slot. Separation rejections count attempts, including retries.
+* All routes have fixed geometry and timing. For each pair and possible relative launch slot, the model minimizes continuous 3D distance over overlapping motion phases. A booking blocks subsequent slots below 18 m. A separate pass checks the accepted log against those minima and counts gaps below 10 m. Each day's closest pair is rebuilt with the actual payloads in the detailed planner. This checks map validity, timing, energy, continuous separation and a 10 Hz trace with the exact closest instant.
+* Flights require a 24 Wh reserve from a 120 Wh battery. After a 30 s turnaround, each aircraft fully recharges in landing order. Checks prevent double booking a port or aircraft. Energy and charger waits cover all committed round trips, including returns after midnight. An aircraft becomes available only after charging.
+
+### Interpreting the results
+
+The midnight ledger reconciles deliveries, expired requests, active trips, pending requests and rejections. An on-time delivery must reach the customer by both the deadline and midnight. Waiting time runs from arrival to the start of pickup for launched trips. The [confidence intervals](Results/Budapest_Day_Intervals.csv) use the daily mean plus or minus 1.96 sample standard errors across 100 independent days. They quantify variation in generated demand under fixed assumptions. The model omits weather, equipment failures and airborne recovery, so zero aborts and zero nominal clearance violations do not estimate operational risk.
+
+The [example ledger](Results/Budapest_Day_Orders.csv) uses the first day tied for the smallest gap, seed 24001. Orders 184 and 188 share hub 3. The [replay](Results/Budapest_Day_Encounter.csv) starts when the second booking begins, at 26,160 s. The 18 m gap is vertical. All 100 aircraft were used each day through rotation, with 9 to 12 concurrent bookings at each day's peak.
 
 ## Fleet recovery under disruption
 

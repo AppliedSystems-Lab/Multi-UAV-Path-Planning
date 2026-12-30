@@ -2,11 +2,45 @@
 
 I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
-The simulation now covers two connected survey areas in Budapest. You can [follow a fleet through a disruption](#how-does-one-diversion-affect-the-rest-of-the-fleet), [test a diversion in a crosswind](#can-the-drone-stop-in-a-crosswind) or [compare dispatch with up to 50 aircraft](#how-much-faster-is-event-mode). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
+The simulation now covers two connected survey areas in Budapest. You can [run a full day with 100 drones](#how-many-orders-can-the-fleet-deliver-in-a-day), [follow a fleet through a disruption](#how-does-one-diversion-affect-the-rest-of-the-fleet) or [test a diversion in a crosswind](#can-the-drone-stop-in-a-crosswind). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks the remaining infrastructure and city comparisons.
 
 ![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
+
+## How many orders can the fleet deliver in a day?
+
+I ran **100 independent 24-hour days** with 100 drones, five pickup hubs and 20 charging ports. Each day brought 2,000 orders, including 100 urgent ones. The fleet delivered **197,857 of 200,000 orders by midnight**. It met 97.68% of all deadlines and 91.76% of urgent deadlines.
+
+The busiest moment had just **12 simultaneous bookings**. Every drone took a turn, but none had to queue for a charger in the full-day runs. The dispatcher turned down over 1.3 million proposed departures because another booking was too close. It could try the same order again ten seconds later. That makes a smaller fleet worth testing before adding more aircraft or chargers.
+
+![MATLAB results showing the two Budapest survey tiles, hourly orders, variation across 100 days and the closest pair of drones](Results/figures/Budapest_Day.png)
+
+| Daily measure | Mean | Approximate 95% confidence interval for the mean |
+|---|---:|---:|
+| Delivered by midnight | 1,978.57 | 1,977.16–1,979.98 |
+| Delivered on time | 1,953.56 | 1,951.24–1,955.88 |
+| Deliveries per hour | 82.44 | 82.38–82.50 |
+| Wait to start a booked trip | 66.88 s | 66.19–67.57 s |
+| Flight energy | 33.62 kWh | 33.60–33.65 kWh |
+
+Of the **2,143 orders still undelivered at midnight**, 2,108 expired before launch, 28 were on active trips and seven were still waiting. All 100 days finished. No booked flight aborted, breached its battery reserve, failed the map check or crossed the 10 m separation minimum.
+
+I replayed each day's closest pair with the detailed MATLAB mission planner. In the [example day](Results/Budapest_Day_Orders.csv), UAV 58 was 18 m above hub 3 when UAV 59 started its pickup at 07:16. That was the closest approach of the day, right on the planner's 18 m margin.
+
+This is a workload test on a **600 m by 300 m** surveyed area. It uses 15 fixed round trips between five hubs and eight delivery pads. Parked aircraft stay in hub storage outside the flight model. Wind, tracking errors and outages are covered in the separate experiments below. These figures describe simulated demand and nominal flight paths.
+
+### Reproduce the full-day study
+
+From the repository root in MATLAB, run the following command.
+
+```matlab
+[days,intervals,example] = benchmarkBudapestDay();
+```
+
+It starts with a one-hour pilot, checks the mapped routes, then runs seeds 24001 through 24100. Run the same command after an interruption to resume. Use `benchmarkBudapestDay(24001:24003)` for a short run that leaves the published results untouched.
+
+Explore the [scenario and machine details](Results/Budapest_Day.json), [daily results](Results/Budapest_Days.csv), [uncertainty intervals](Results/Budapest_Day_Intervals.csv), [closest encounter](Results/Budapest_Day_Encounter.csv) and [benchmark method](DEVELOPMENT_STATUS.md#full-day-budapest-benchmark).
 
 ## How does one diversion affect the rest of the fleet?
 
@@ -647,6 +681,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 | To explore | Run |
 |---|---|
+| Reproduce 100 full days of deliveries | `benchmarkBudapestDay()` |
 | Follow the fleet through four disruptions | `verifyFleetRecovery(48)` |
 | Compare braking and tracking in Simulink | `verifyFlightReplay()` |
 | Compare event mode against detailed flights | `verifyFleetEvents()` |
