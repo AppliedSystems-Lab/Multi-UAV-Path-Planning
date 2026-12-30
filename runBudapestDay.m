@@ -23,7 +23,8 @@ if any(outage) && (down<1 || down>size(net.Hubs,1) || fix(down)~=down || outage(
 end
 assert(net.Step<=net.Turnaround && all(net.MapClear),"UAV:Day:Network", ...
     "Use validated routes and a turnaround at least as long as a launch slot.")
-orders = budapestDayOrders(seed,n,stop);
+hubs = size(net.Hubs,1);
+orders = budapestDayOrders(seed,n,stop,hubs,numel(net.Finish)/hubs);
 arrival = orders.Arrival_s;
 deadline = orders.Deadline_s;
 urgent = orders.Urgent;
