@@ -6,6 +6,7 @@ function [shift,timing] = runDeliveryShift(s,sv,requests,sites,homes,options)
 % Mode="events" reuses validated flight phases within this shift. Detailed
 % mode plans every order independently. Both use the same event clock.
 % Request the second output to time planning, separation and log writes.
+% Observe(t) supplies only current warnings at launch and above pickup.
 arguments
     s (1,1) struct
     sv (1,1) validatorOccupancyMap3D
@@ -19,6 +20,7 @@ arguments
     options.Initial_Wh (:,1) double {mustBeNonnegative,mustBeFinite}
     options.Reserve_Wh (1,1) double {mustBeNonnegative,mustBeFinite}
     options.Hubs struct = struct([])
+    options.Observe = []
     options.Mode (1,1) string {mustBeMember(options.Mode,["detailed","events"])} = "detailed"
     options.Policy (1,1) string {mustBeMember(options.Policy,["urgent-first","deadline-first"])} = "urgent-first"
 end
@@ -73,6 +75,13 @@ end
 [release,rejected] = deliveryRequestStream(requests,sites,sv);
 arrivals = unique(requests.Arrival_s);
 available = zeros(n,1);
+monitor = ~isempty(options.Observe);
+checkAt = inf(n,1);
+bookings = cell(n,1);
+recorded = 0;
+recovery = table('Size',[2*monitor*height(requests) 7],'VariableTypes',["double","string","double", ...
+    "string","double","logical","string"],'VariableNames', ...
+    ["Time_s","RequestID","UAV","Warning","Age_s","Stale","Action"]);
 busy = zeros(n,1);
 previous = zeros(n,1);
 energy = table('Size',[0 9],'VariableTypes',["double","double","double","string", ...
@@ -96,6 +105,9 @@ while true
         break
     end
     [service,change] = depotStep(hubs,now,available,charge,b.Capacity_Wh,previous);
+    if monitor
+        feed = options.Observe(now);
+    end
     pending = find(orders.Status=="pending");
     % Only released, unassigned work can change position at an event.
     [~,rank] = sortrows(orders(pending,:),keys,directions);
@@ -149,6 +161,13 @@ while true
                 decision(k) = p.Reason;
                 continue
             end
+            if monitor && ~isempty(feed)
+                hits = routeWarnings(feed,p.Motion.PositionENU_m);
+                if any(hits.Block)
+                    decision(k) = "disruption";
+                    continue
+                end
+            end
             if measure
                 timer = tic;
             end
@@ -197,12 +216,25 @@ while true
             orders.ReturnCharge_Wh(row) = p.Remaining_Wh;
             orders.Status(row) = "active";
             orders.Reason(row) = "";
+            if monitor
+                m = p.Motion;
+                i = find(m.Payload_kg>0 & m.PositionENU_m(:,3)==s.CruiseUp_m,1);
+                checkAt(k) = now+m.Time_s(i);
+                bookings{k} = struct("Row",row,"Motion",m,"Index",i,"Initial",p.Initial_Wh);
+                if ~isempty(feed)
+                    hits = routeWarnings(feed,m.PositionENU_m);
+                    if ~isempty(hits)
+                        recorded = recorded+1;
+                        recovery(recorded,:) = warningRow(now,order.RequestID,ids(k),hits,"launch");
+                    end
+                end
+            end
         else
             orders.Reason(row) = strjoin(unique(decision),", ");
             if order.Payload_kg>b.MaxPayload_kg
                 orders.Status(row) = "failed";
                 orders.Reason(row) = "overweight";
-            elseif any(decision=="separation")
+            elseif any(ismember(decision,["separation","disruption"]))
                 retry = now+5;
             elseif all(service.State=="ready")
                 orders.Status(row) = "failed";
@@ -221,6 +253,45 @@ while true
     % The simulator advances the clock. Only release() exposes order data.
     next = min([stop;retry;change;arrivals(arrivals>now);available(available>now); ...
         orders.Deadline_s(orders.Status=="pending")]);
+    % Inspect booked flights in clock order without introducing extra
+    % dispatch attempts on a clean shift. A return can advance the next
+    % landing, but no airborne UAV can take a charger before that landing.
+    while monitor && min(checkAt)<=next
+        [at,k] = min(checkAt);
+        checkAt(k) = Inf;
+        observed = options.Observe(at);
+        if isempty(observed)
+            continue
+        end
+        trip = bookings{k};
+        row = trip.Row;
+        path = trip.Motion.PositionENU_m;
+        drop = find(trip.Motion.Payload_kg>0,1,"last")+1;
+        hits = routeWarnings(observed,path(trip.Index:drop,:));
+        if isempty(hits)
+            continue
+        end
+        launch = orders.Launch_s(row);
+        [action,returned,trace] = tryReturn(trip,hits,observed,homes(k,:),sv, ...
+            speeds(k),b,reserve,profiles,k,launch,at,required);
+        recorded = recorded+1;
+        recovery(recorded,:) = warningRow(at,orders.RequestID(row),ids(k),hits,action);
+        if action=="divert"
+            profiles(k) = returned;
+            busy(k) = busy(k)+min(stop,returned.Time(end))-min(stop,available(k));
+            available(k) = returned.Time(end);
+            next = min(next,available(k));
+            energy(energy.UAV==k & energy.Start_s>=launch,:) = [];
+            log = flightEnergy(k,launch,stop,trace);
+            energy = [energy;log]; %#ok<AGROW>
+            charge(k) = log.To_Wh(end);
+            orders.ReturnCharge_Wh(row) = trace.Remaining_Wh(end);
+            orders.Landing_s(row) = available(k);
+            orders.Dropoff_s(row) = NaN;
+            orders.Status(row) = "failed";
+            orders.Reason(row) = "diverted home";
+        end
+    end
     % Integrate only to the next event. No future booking can credit energy
     % before a port is available, or during a subsequent outage.
     ground = find(service.State~="busy");
@@ -303,8 +374,45 @@ shift.Separation = table(ids(pairs(:,1)),ids(pairs(:,2)),minima,closest, ...
 shift.Minimum_m = min([Inf;minima]);
 shift.Required_m = required;
 shift.Profiles = profiles;
+if monitor
+    shift.Recovery = recovery(1:recorded,:);
+end
 if measure
     timing.Logging_s = timing.Logging_s+toc(timer);
+end
+end
+
+function row = warningRow(t,id,uav,hits,action)
+row = {t,id,uav,strjoin(hits.Kind,"+"),max(hits.Age_s),any(hits.Stale),action};
+end
+
+function [action,returned,trace] = tryReturn(trip,hits,feed,home,sv,speed,b,reserve,profiles,k,launch,at,required)
+% Keep the last cleared booking if a new command cannot be delivered
+% or an immediate return would endanger a peer or exhaust the reserve.
+returned = [];
+trace = [];
+action = "continue";
+if ~any(hits.Block) || any(hits.Kind=="Link")
+    return
+end
+action = "no clear return";
+settings = struct("CruiseSpeed",speed,"VerticalSpeed",2,"Acceleration",2,"TurnRate",60,"Margin",4);
+tail = landingProfile(trip.Motion,trip.Index,home,sv,settings);
+if isempty(tail) || ~isempty(routeWarnings(feed(feed.Block,:),tail.PositionENU_m))
+    return
+end
+motion = [trip.Motion(1:trip.Index-1,:);tail];
+cost = estimateDeliveryEnergy(motion,b);
+trace = cost.Trace;
+trace.Remaining_Wh = trip.Initial-trace.Used_Wh;
+if trace.Remaining_Wh(end)<reserve-1e-9
+    action = "return below reserve";
+    return
+end
+returned = appendTrip(profiles(k),motion,launch);
+profiles(k) = returned;
+if peersClear(struct("Profiles",profiles),k,at,required)
+    action = "divert";
 end
 end
 

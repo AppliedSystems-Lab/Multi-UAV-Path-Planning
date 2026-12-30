@@ -2,11 +2,40 @@
 
 I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
-The simulation now covers two connected survey areas in Budapest. You can [test a diversion in a crosswind](#can-the-drone-stop-in-a-crosswind), [compare dispatch with up to 50 aircraft](#how-much-faster-is-event-mode) or [close a flight corridor](#should-a-crossing-be-reserved-for-one-drone-at-a-time). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
+The simulation now covers two connected survey areas in Budapest. You can [follow a fleet through a disruption](#how-does-one-diversion-affect-the-rest-of-the-fleet), [test a diversion in a crosswind](#can-the-drone-stop-in-a-crosswind) or [compare dispatch with up to 50 aircraft](#how-much-faster-is-event-mode). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks progress toward a full day of deliveries.
 
 ![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
+
+## How does one diversion affect the rest of the fleet?
+
+In the first wind run, UAV 3 picked up a parcel and then turned back. UAV 2 took the next order from UAV 1 and delivered it 11 seconds earlier. The following order went the other way, from UAV 2 to UAV 1, and arrived **47 seconds later**. The fleet still delivered ten parcels that shift. Looking only at the total would have hidden the missed delivery and the delay.
+
+I ran three workloads with three aircraft and one shared charger. Each workload had 12 generated orders plus the same urgent delivery at minute 18. I replayed it under six conditions, keeping the orders and deadlines fixed. The dispatcher could only react to reports it had received or noticed were missing.
+
+![Delivery outcomes, queue recovery and two detailed separation replays in Budapest](Results/figures/Budapest_Fleet_Recovery.png)
+
+| Condition | Delivered out of 39 | On time | Lost | Delayed | Diverted home | Stale decisions | Longest queue recovery |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Clear | 32 | 22 | 0 | 0 | 0 | 0 | 0 s |
+| Moving wind region | 32 | 21 | 1 | 3 | 1 | 0 | 98 s |
+| Degraded positioning | 31 | 20 | 4 | 11 | 0 | 0 | 434 s |
+| Missing obstacle reports | 30 | 21 | 6 | 11 | 1 | 2 | 418 s |
+| Communication outage | 31 | 19 | 5 | 7 | 0 | 2 | 460 s |
+| All four | 27 | 16 | 8 | 11 | 1 | 3 | 460 s |
+
+**Lost** counts orders delivered in the clear run that went unserved in the matching disrupted run. In the combined case, eight were lost and three previously unserved orders got through. All three added urgent parcels arrived late. Queue recovery measures how long the last held order waited after the disruption ended before it launched or left the queue. An expired order can shorten that time.
+
+No aircraft fell below the simulated battery reserve or the 10 m separation minimum in these 18 runs. The closest airborne pair during a disruption came within **20.21 m** in the communication outage. The smallest gap over a full shift was **18.31 m**, after the wind had passed. Both replays use seed 48. Position error reached **8.21 m** in one combined run, more than twice the planner's 4 m allowance. The experiment checks aircraft separation and leaves obstacle clearance under that drift unresolved.
+
+```matlab
+[runs,orders,replay] = verifyFleetRecovery([42 48 49],SaveResults=true);
+orders(orders.Seed==42 & orders.Scenario=="Wind",:)
+replay(1).Trace
+```
+
+See the [shift results](Results/Budapest_Fleet_Recovery.csv), [order comparisons](Results/Budapest_Recovery_Orders.csv), [warning decisions](Results/Budapest_Recovery_Decisions.csv), [encounter traces](Results/Budapest_Closest_Encounter.csv) and [scenario definitions](DEVELOPMENT_STATUS.md#fleet-recovery-under-disruption).
 
 ## Can the drone stop in a crosswind?
 
@@ -618,6 +647,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 | To explore | Run |
 |---|---|
+| Follow the fleet through four disruptions | `verifyFleetRecovery(48)` |
 | Compare braking and tracking in Simulink | `verifyFlightReplay()` |
 | Compare event mode against detailed flights | `verifyFleetEvents()` |
 | Connected survey and boundary crossing | `[report,fig,route,validator] = verifyDistricts();` |

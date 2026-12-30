@@ -19,6 +19,78 @@ tc.TestData = struct("s",s,"homes",homes,"sites",sites,"r",r, ...
     "sv",validatorOccupancyMap3D(space,Map=map,ValidationDistance=0.5));
 end
 
+function testObservationClock(tc)
+[wind,events] = fleetDisruptions("Wind");
+verifyEmpty(tc,wind(634.99))
+a = wind(635);
+verifyEqual(tc,a.Center_m,events.Center_m)
+verifyFalse(tc,any(ismember(["Start_s","End_s","Velocity_mps"],a.Properties.VariableNames)))
+b = wind(645);
+verifyEqual(tc,b.Center_m,a.Center_m+[-1.5 -5])
+verifyNotEmpty(tc,wind(769.99))
+verifyEmpty(tc,wind(770))
+reports = fleetDisruptions("Reports");
+a = reports(720);
+b = reports(725);
+verifyTrue(tc,a.Stale && ~a.Block && b.Block)
+verifyEqual(tc,[a.Age_s b.Age_s],[5 10])
+verifyEmpty(tc,reports(930))
+end
+
+function testUnobservedHistoryCannotMoveBookings(tc)
+d = tc.TestData;
+r = d.r([1 1],:);
+r.RequestID(2) = "B";
+r.Arrival_s(2) = 40;
+args = {d.s,d.sv,r,d.sites,d.homes,'Mode','events'};
+base = runDeliveryShift(args{:});
+f = runDeliveryShift(args{:},Observe=fleetDisruptions("Combined"));
+verifyEmpty(tc,f.Recovery)
+verifyEqual(tc,rmfield(f,'Recovery'),base)
+end
+
+function testLinkBlocksOnlyUntilFresh(tc)
+d = tc.TestData;
+r = d.r;
+r.Arrival_s = 990;
+r.Deadline_s = 1350;
+obs = fleetDisruptions("Link");
+args = {d.s,d.sv,r,d.sites,d.homes(1,:),'Observe',obs};
+active = runDeliveryShift(args{:});
+verifyEqual(tc,active.Recovery.Action,"continue")
+verifyTrue(tc,active.Recovery.Stale)
+verifyEqual(tc,active.Orders.Status,"delivered")
+r.Arrival_s = 995;
+held = runDeliveryShift(d.s,d.sv,r,d.sites,d.homes(1,:),Observe=obs);
+verifyEqual(tc,held.Orders.Launch_s,1175)
+verifyTrue(tc,all(held.Attempts.Decision(1:end-1)=="disruption"))
+end
+
+function testStaleReportLaunchAndReturn(tc)
+d = tc.TestData;
+r = d.r;
+r.Arrival_s = 720;
+r.Deadline_s = 1100;
+args = {d.s,d.sv,r,d.sites,d.homes(1,:),'AircraftID',81};
+base = runDeliveryShift(args{:});
+obs = fleetDisruptions("Reports");
+f = runDeliveryShift(args{:},Observe=obs,Mode="events");
+verifyEqual(tc,f.Recovery.Action,["launch";"divert"])
+verifyTrue(tc,all(f.Recovery.Stale))
+verifyEqual(tc,f.Orders.Reason,"diverted home")
+verifyTrue(tc,isnan(f.Orders.Dropoff_s))
+verifyLessThan(tc,f.Orders.Landing_s,base.Orders.Landing_s)
+verifyEqual(tc,f.Profiles.Position(end,:),d.homes(1,:))
+verifyEqual(tc,f.Aircraft.Busy_s,f.Orders.Landing_s-720,AbsTol=1e-8)
+verifyEqual(tc,f.Aircraft.Remaining_Wh,f.Orders.ReturnCharge_Wh,AbsTol=1e-8)
+verifyEqual(tc,f.Energy.End_s(1:end-1),f.Energy.Start_s(2:end),AbsTol=1e-8)
+verifyEqual(tc,f.Energy.To_Wh(1:end-1),f.Energy.From_Wh(2:end),AbsTol=1e-8)
+at = f.Recovery.Time_s(2);
+verifyEqual(tc,f.Profiles.Position(f.Profiles.Time<at,:), ...
+    base.Profiles.Position(base.Profiles.Time<at,:))
+verifyEqual(tc,f,runDeliveryShift(args{:},Observe=obs,Mode="detailed"))
+end
+
 function testEventModeRepricesPayloadAndRechecksReserve(tc)
 d = tc.TestData;
 r = d.r(ones(5,1),:);

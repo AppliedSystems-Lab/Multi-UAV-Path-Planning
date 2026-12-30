@@ -29,8 +29,36 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | In-flight braking and diversion | Experimental | Optional response to the first warning | 81, 84 and 82 passes per 100 | Four previously successful flights became unresolved | Investigate earlier responses on short warnings |
 | Closed-loop flight replay | Yes | Scripted Simulink model and MATLAB equivalent | Four matched maneuvers in each of four load, wind and force cases | Aircraft calibration and attitude dynamics | Check available control force before accepting a tracking margin |
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
+| Fleet recovery | Experimental | Local launch restrictions and loaded returns to home | 18 matched shifts, 234 order outcomes and two detailed replays | Continuous rerouting and obstacle checks on disturbed paths | Test independent seeds with heavier traffic |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | 156 passed both on a cold start and after warm-up, including four flight replay tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+| Automated tests | Partial | Yes | 160 passed, including 25 shift tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+
+## Fleet recovery under disruption
+
+Run `[runs,orders,replay] = verifyFleetRecovery([42 48 49],SaveResults=true)` from the repository root. Each 2,500 s shift uses three Budapest pads, a shared 900 W charging port, a 30 s turnaround, 120 Wh batteries and a 24 Wh reserve. Each seed supplies the same 12 requests to all six scenarios. Order URG-001 adds a 0.5 kg parcel from P1 to D3 at 1,080 s with a 1,260 s deadline. The comparison also checks each clean shift against the original dispatcher with monitoring disabled.
+
+### What the dispatcher sees
+
+The simulator keeps the event schedule. Pass only the first output of `[observe,events] = fleetDisruptions("Combined")` as `Observe=observe` to `runDeliveryShift`. The dispatcher gets the latest observed horizontal disk, report age and availability at the decision time. It cannot see future positions or end times. The tests compare dispatch attempts up to the first observable warning. Times below include the start and exclude the end. Centres use local east and north in metres and the disks span the full flight column.
+
+| Disruption | Start to end (s) | Initial centre (m) | Radius (m) | Simulation rule |
+|---|---:|---|---:|---|
+| Wind | 630–765 | (44, 3) | 21 | A 12 m/s south wind inside a disk moving 0.15 m/s west and 0.5 m/s south |
+| Position | 690–860 | (30, −5) | 32 | The sensor reads 7 m too far east |
+| Reports | 720–930 | (20, 18) | 25 | The regional obstacle monitor stops reporting. The last clear sweep is usable for one missed packet |
+| Link | 995–1,175 | (−15, −55) | 60 | Loss of the regional command link blocks launches on affected routes |
+
+Weather and position reports arrive one 5 s sample late. A missing heartbeat is observable when due. Missing obstacle reports block routes after two missed sweeps. This scenario tests loss of information without inserting a physical obstacle. Every new booking tests its straight segments against the current disks. An affected order can use another aircraft or retry after 5 s or at an earlier dispatch event.
+
+The airborne check happens once, at rest above pickup. When the loaded leg crosses a blocked disk, the aircraft can return home carrying the parcel. The new path must clear the observed disks, mapped corridor, 18 m nominal peer margin and battery reserve. The dispatcher replaces the remaining booking, energy log and landing time. It retains the original plan if it cannot send a command or find a clear return. Four such return attempts had no clear route across the 18 shifts. Each is recorded separately from successful diversions. Stale decisions count launches or airborne checks with missing reports or a lost link, excluding rejected launch proposals.
+
+### How results are scored
+
+The scorer applies the hidden wind and sensor history after scheduling. It samples disk membership at the reference position above home elevation every 0.1 s and integrates the existing wind trial's tracking equations. The audit merges the correction and route knots and minimizes 3D separation continuously over each quadratic interval. A violation counts a pair whose minimum fell below 10 m at any time, including on the ground. The energy audit counts booked returns below 24 Wh separately from rejected recovery plans. It uses phase power and payload, without adding the cost of fighting wind.
+
+An order is delayed if both runs deliver it and the disrupted drop-off is later. Added delay sums positive differences only. Queue recovery starts at the end of the last disruption and ends when the last order held by a warning launches, expires or fails. It is zero when no such orders remain. A short recovery can coexist with lost deliveries.
+
+The detailed dispatcher reruns the closest overlapping flights during any disruption and the closest pair over any disrupted shift. It checks every attempt, order, energy interval and recovery action against event mode. The [trace](Results/Budapest_Closest_Encounter.csv) includes both ENU positions, planned and disturbed distances, tracking errors and the exact closest instant in each 30 s window. Blank encounter metrics in the [summary](Results/Budapest_Fleet_Recovery.csv) appear as `NaN` when two flights never overlap during an event. These three workloads test the response logic. They do not establish population failure rates or validate clearance from buildings under drift.
 
 ## Closed-loop flight replay
 
