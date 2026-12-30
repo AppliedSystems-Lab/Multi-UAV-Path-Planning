@@ -6,7 +6,7 @@ The latest experiment puts **100 aircraft, 20 hubs and 60 delivery sites** in a 
 
 [Watch the district replay](https://raw.githubusercontent.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/main/Results/District.mp4) · [Compare 100 days](#district-results) · [Run the project](#run-the-project) · [Use another city](#use-another-city) · [Experiment guide](EXPERIMENTS.md)
 
-## Mathematics and algorithms
+
 
 ### 1. Find a path and check its clearance
 
