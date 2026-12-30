@@ -1,9 +1,25 @@
-function net = budapestDayNetwork()
+function networks = budapestDayNetwork(layouts)
 %BUDAPESTDAYNETWORK Validate reusable hub-to-pad round trips on both tiles.
+% Build several layouts against the same survey, keeping pad IDs and heights.
+arguments
+    layouts (1,:) string {mustBeNonempty,mustBeMember(layouts,["Reference","Central","Offset"])} = "Reference"
+end
 region = surveyRegion(EastEdges_m=[-150 150 450]);
 [s,sv,info] = budapestDeliveryScenario(Region=region);
+for k = 1:numel(layouts)
+    networks(k) = buildLayout(layouts(k),s,sv,info); %#ok<AGROW>
+end
+end
+
+function net = buildLayout(layout,s,sv,info)
 % Virtual pad elevations above the survey origin vary across the district.
 hubs = [-20 -20 12;40 60 12;140 -20 22;240 -40 26;380 60 28];
+switch layout
+    case "Central"
+        hubs(:,1:2) = [0 0;20 40;180 0;220 -20;380 0];
+    case "Offset"
+        hubs(:,1:2) = [-20 20;40 20;140 20;260 -20;340 20];
+end
 pads = [-20 60 12;20 20 12;100 20 14;160 0 22;340 -20 30; ...
     320 -40 24;360 0 28;400 -60 28];
 hubs(:,3) = hubs(:,3)+s.CruiseUp_m-40;

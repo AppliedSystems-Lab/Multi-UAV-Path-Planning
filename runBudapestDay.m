@@ -2,6 +2,8 @@ function [result,orders] = runBudapestDay(net,seed,options)
 %RUNBUDAPESTDAY Schedule one day of hub pickups on validated routes.
 % A booking occupies airspace from pickup through landing. Aircraft in
 % storage, turnaround and charging are outside the shared flight volume.
+% HubOutage = [hub start_s end_s] suspends launches and charging. The
+% landing pad stays open to recover flights that are already committed.
 arguments
     net (1,1) struct
     seed (1,1) double
@@ -9,10 +11,16 @@ arguments
     options.Duration_s (1,1) double {mustBePositive,mustBeInteger} = 86400
     options.AircraftPerHub (1,1) double {mustBePositive,mustBeInteger} = 20
     options.PortsPerHub (1,1) double {mustBePositive,mustBeInteger} = 4
+    options.HubOutage (1,3) double {mustBeFinite,mustBeNonnegative} = [0 0 0]
 end
 clock = tic;
 n = options.Requests;
 stop = options.Duration_s;
+outage = options.HubOutage;
+down = outage(1);
+if any(outage) && (down<1 || down>size(net.Hubs,1) || fix(down)~=down || outage(2)>=outage(3))
+    error("UAV:Day:Outage","Specify a valid hub and an increasing outage interval.")
+end
 assert(net.Step<=net.Turnaround && all(net.MapClear),"UAV:Day:Network", ...
     "Use validated routes and a turnaround at least as long as a launch slot.")
 orders = budapestDayOrders(seed,n,stop);
@@ -56,7 +64,13 @@ for tick = 1:slots+1
             [t,p] = min(free(:,h));
             port(j) = p+(h-1)*options.PortsPerHub;
             plug(j) = max(t,landing(j)+net.Turnaround);
+            if h==down && plug(j)>=outage(2) && plug(j)<outage(3)
+                plug(j) = outage(3);
+            end
             charged(j) = plug(j)+3600*cost(j)/net.Power;
+            if h==down && plug(j)<outage(2) && charged(j)>outage(2)
+                charged(j) = charged(j)+outage(3)-outage(2);
+            end
             free(p,h) = charged(j);
             ready(aircraft(j)-(h-1)*options.AircraftPerHub,h) = charged(j);
         end
@@ -82,6 +96,9 @@ for tick = 1:slots+1
     pending = pending(deadline(pending)>now);
     for j = pending'
         h = hub(j);
+        if h==down && now>=outage(2) && now<outage(3)
+            continue
+        end
         r = route(j);
         [t,u] = min(ready(:,h));
         if t>now

@@ -2,11 +2,42 @@
 
 I started this project with the [MathWorks multi-UAV path planning challenge](https://github.com/mathworks/MATLAB-Simulink-Challenge-Project-Hub/tree/main/projects/Multi-UAV%20Path%20Planning%20for%20Urban%20Air%20Mobility). I wanted to see how a drone could find its way through Budapest. Adding a second drone raised a different question. If two deliveries need the same airspace, how much difference can a later departure make?
 
-The simulation now covers two connected survey areas in Budapest. You can [run a full day with 100 drones](#how-many-orders-can-the-fleet-deliver-in-a-day), [follow a fleet through a disruption](#how-does-one-diversion-affect-the-rest-of-the-fleet) or [test a diversion in a crosswind](#can-the-drone-stop-in-a-crosswind). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks the remaining infrastructure and city comparisons.
+The simulation now covers two connected survey areas in Budapest. You can [compare fleet sizes and hub locations](#how-many-drones-and-chargers-do-the-five-hubs-need), [run a full day with 100 drones](#how-many-orders-can-the-fleet-deliver-in-a-day) or [follow a fleet through a disruption](#how-does-one-diversion-affect-the-rest-of-the-fleet). The [roadmap](https://github.com/AppliedSystems-Lab/Multi-UAV-Path-Planning/issues/27) tracks the remaining comparison with Pécs.
 
 ![Budapest buildings and terrain in the MATLAB UAV scenario](Results/figures/Budapest_urban_scenario.png)
 
 The buildings come from OpenStreetMap. The grey surface is the terrain. Together they give the simulated LiDAR something to measure as the drone flies over the city.
+
+## How many drones and chargers do the five hubs need?
+
+For these 2,000 daily orders, I would keep the original five hubs and start with **25 drones and 10 charging ports**. That gives each hub five drones and two ports. On 100 fresh days, this fleet delivered just **0.52 fewer parcels per day** than the 100-drone fleet. Estimated operating cost per completed delivery fell from €0.99 to €0.67, a 32% saving under the pricing assumptions below.
+
+I tested 26 designs on the same 100 days of demand. I moved the hubs, changed the fleet size and changed the number of chargers separately before trying combinations. Eight designs went through a second round with 100 new days of orders. I repeated those days with hub 3 unable to launch or charge aircraft from 17:00 to 19:00. That made 4,200 simulated days across the comparison.
+
+![Three Budapest hub layouts, fleet size and charger comparisons, and how the preferred design changes with the cost of missed deliveries](Results/figures/Budapest_Infrastructure.png)
+
+The table shows daily averages for the original hub locations on the fresh workloads. Urgent response runs from order arrival to completed handoff. The queue column adds up the time aircraft waited for a charger.
+
+| Drones / ports | Delivered | Unserved | Coverage | Urgent response | Charger queue | Energy | Cost per delivery |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 20 / 10 | 1,974.16 | 25.84 | 98.71% | 102.6 s | 20.1 min | 33.54 kWh | €0.654 |
+| **25 / 10** | **1,978.58** | **21.42** | **98.93%** | **102.3 s** | **41.7 min** | **33.62 kWh** | **€0.673** |
+| 30 / 15 | 1,979.10 | 20.90 | 98.96% | 102.1 s | 0 min | 33.63 kWh | €0.701 |
+| 100 / 20 | 1,979.10 | 20.90 | 98.96% | 102.1 s | 0 min | 33.63 kWh | €0.991 |
+
+With 20 ports and the original locations, deliveries stopped increasing at 30 aircraft. Moving the hubs to the Central or Offset locations saved about 1.1 kWh per day but left roughly nine or thirteen more orders unserved. With 100 aircraft, adding ports beyond ten reduced charging queues without increasing deliveries.
+
+**What changes the choice?** I allowed €100 per hub, €8 per drone and €3 per port each day, plus €0.30 per launch and €0.25 per kWh. These are illustrative costs. To rank service alongside spending, I added €10 per unserved order and €2.50 per late delivery. The table excludes those penalties.
+
+On fresh days, 20 drones and 10 ports cost less after penalties if an unserved order is valued between about €0.98 and €7.70 and a late delivery costs one quarter as much. Above €7.70, the 25-drone fleet leads until about €98.94, when 30 drones and 15 ports take over.
+
+**During the outage**, the 25-drone fleet averaged 1,915.05 deliveries. The 100-drone fleet managed 1,915.56. Orders stayed at their assigned hubs, so extra aircraft elsewhere could do little for the affected customers. The choice between 20 and 25 drones was close. At the €10 penalty, 25 drones saved an estimated €5 per day including penalties, with a 95% confidence interval ranging from a €1.46 loss to an €11.47 saving.
+
+```matlab
+[summary,bands,daily] = compareBudapestInfrastructure();
+```
+
+See the [comparison by design](Results/Budapest_Infrastructure.csv), [daily results](Results/Budapest_Infrastructure_Days.csv), [price thresholds](Results/Budapest_Infrastructure_Sensitivity.csv) and [method and limits](DEVELOPMENT_STATUS.md#infrastructure-comparison).
 
 ## How many orders can the fleet deliver in a day?
 
@@ -681,6 +712,7 @@ showCoordinatedFlights(map3D, trial, 0)         % static closest approach
 
 | To explore | Run |
 |---|---|
+| Compare hub locations, fleet size and chargers | `compareBudapestInfrastructure()` |
 | Reproduce 100 full days of deliveries | `benchmarkBudapestDay()` |
 | Follow the fleet through four disruptions | `verifyFleetRecovery(48)` |
 | Compare braking and tracking in Simulink | `verifyFlightReplay()` |

@@ -10,7 +10,8 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Single-UAV logistics mission | Yes | Headless round trip | Two identical Budapest logs, invalid destination and interrupted handoffs | Terrain contact | Compare simulated and measured service times |
 | Delivery requests | Yes | Fixed and seeded arrivals | Six pad pairs, separate queue replays, malformed orders and release boundaries | Field demand data | Compare longer shifts |
 | Fleet scheduling | Yes | Configurable IDs, routes, launch windows, speed caps and priorities | 24 Budapest shifts with 1, 3, 5 and 10 aircraft plus independent crossing replays | Larger workloads | Increase concurrent demand |
-| Full-day benchmark | Yes | Fixed routes, shared hub pads, charging and resumable days | 100 days, 200,000 orders and 100 detailed encounter replays | Ground movements, disturbances and field demand | Compare infrastructure with matched demand |
+| Full-day benchmark | Yes | Fixed routes, shared hub pads, charging and resumable days | 100 days, 200,000 orders and 100 detailed encounter replays | Ground movements and field demand | Check how results transfer to another survey |
+| Infrastructure comparison | Yes | Hub placement, available charging ports and fleet size | 26 designs, fresh workloads and a hub outage | Measured costs and transfer between hubs | Check sensitivity to different demand patterns |
 | Event mode | Yes | Reuse validated flights and skip distant parked peers | Detailed replays and process peaks for 10, 25 and 50 available aircraft | Sustained high traffic | Repeat under disruptions |
 | Shared flight corridors | Yes | Exclusive segment bookings, closures and priority changes | Six matched Budapest replays including opposing traffic and an airborne hold | Detours when no stop is available | Compare multiple connected crossings |
 | Shared charging | Yes | Mapped pads, compatible ports and turnaround | One port, two ports, individual port failure and station outage | Charging taper and battery losses | Compare partial charging strategies |
@@ -32,7 +33,37 @@ Verified environment: MATLAB R2026a Update 3 on Windows
 | Outage recovery | Experimental | Bounded holds and return to a mapped hover site | 236 deliveries and 14 controlled aborts in 300 five-second outages | One recovery attempt, no landing or battery model | Model the complete delivery and return |
 | Fleet recovery | Experimental | Local launch restrictions and loaded returns to home | 18 matched shifts, 234 order outcomes and two detailed replays | Continuous rerouting and obstacle checks on disturbed paths | Test independent seeds with heavier traffic |
 | Unreal/Simulink visualization | Partial | Unverified | Model loads; four top-level blocks inspected | Execution verification and documented startup data | Simulate separately and document required Unreal setup |
-| Automated tests | Partial | Yes | 164 passed, including four full-day scheduler tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+| Automated tests | Partial | Yes | 167 passed, including seven scheduler and infrastructure tests | Braking missed the 500 ms budget on two earlier cold starts | Measure start-up latency separately from steady operation |
+
+## Infrastructure comparison
+
+Run `[summary,bands,daily] = compareBudapestInfrastructure()` to reproduce the tables and figure. Pass a smaller count such as `compareBudapestInfrastructure(3)` for a quick check without replacing the published results. Each finished design is cached under `cache/budapest/infrastructure` with its layout, seed list, outage, network, simulation source and MATLAB version. Repricing uses the saved flight results.
+
+### Matched demand and service rules
+
+Each design receives the same 2,000 orders per seed. The code checks request IDs, arrival times, deadlines, priority, mass, hub assignments and routes against the generator. Destination coordinates, route-to-pad assignments and hub elevations stay fixed. Only the horizontal pickup locations change between layouts. Each of the 15 routes per layout passes the same mapped clearance checks. The experiment assumes goods are already at the assigned hub. It excludes upstream costs of moving inventory and cannot send an order to a different hub during an outage.
+
+| Screen | What changes | What stays fixed |
+|---|---|---|
+| Placement | Reference, Central and Offset hub coordinates | 100 aircraft, 20 ports |
+| Fleet | 10, 15, 20, 25, 30, 40, 50, 75 or 100 aircraft | Reference locations, 20 ports |
+| Charging | 5, 10, 15 or 20 ports | Reference locations, 100 aircraft |
+| Combined | 15 aircraft with 5 ports, 20 with 10, 25 with 10 or 30 with 15 | Repeat all four choices at each layout |
+
+Aircraft and ports are split equally across five hubs. The three single-factor comparisons share the same reference row. The 26 distinct designs use seeds 24001–24100. For each layout, retain the least expensive design including penalties at €1, €10 and €100 per unserved order. Keep the original 100-aircraft reference as well. Freeze this shortlist before running seeds 25001–25100 twice, once in normal operation and once with a hub outage.
+
+Hub 3 stops launches and charging from 17:00 inclusive until 19:00 exclusive. Committed aircraft can still land. A flight returning during the outage can start charging only after reopening, and a session already underway pauses without gaining energy. The queue clock ends at the first connection to a port. Time spent paused while connected extends aircraft unavailability, outside that queue measure.
+
+### Cost model and interpretation
+
+The prices are illustrative scenario inputs in euros. They include daily equipment allowances of €100 per hub, €8 per aircraft and €3 per charging port, plus €0.30 per launched trip for handling and €0.25 per kWh at the battery. Installed capacity costs the same during an outage. These figures exclude taxes, financing, land acquisition and grid losses.
+
+* **Cost per completed delivery** divides total operating cost across all days by all deliveries completed by midnight. It includes the cost of late returns. It excludes penalties.
+* **Coverage** is the percentage of requests delivered by midnight. The worst-pad measure averages the lowest daily percentage across the eight delivery pads. **Urgent response** measures arrival to drop-off for completed urgent requests. Read it alongside urgent completions and urgent orders delivered on time, since missing orders have no response time.
+* **Score** adds a penalty to daily operating cost. An unserved order costs the full penalty and a late delivery costs one quarter of it. The daily loss column counts unserved orders plus one quarter of late deliveries. The default score uses €10 per unserved order. The paired difference and approximate 95% confidence interval use the same seed against the original 100-aircraft reference in each stage, with 1.96 sample standard errors across days.
+* **Sensitivity** compares the mean cost lines for every shortlisted design. Each line starts at its operating cost and rises by its loss count per euro of penalty. The table keeps only intersections where the lowest-cost choice changes. A boundary is a tie. These thresholds apply to the tested shortlist and price assumptions.
+
+The [daily data](Results/Budapest_Infrastructure_Days.csv) retain seed-level outcomes. The [summary](Results/Budapest_Infrastructure.csv) reports daily means except for pooled cost per completion, overall coverage and minimum separation. The [penalty ranges](Results/Budapest_Infrastructure_Sensitivity.csv) use the fresh workloads only.
 
 ## Full-day Budapest benchmark
 

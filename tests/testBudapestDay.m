@@ -82,3 +82,51 @@ verifyEqual(tc,r.Delivered,0)
 net.MapClear(1) = false;
 verifyError(tc,@() runBudapestDay(net,42),"UAV:Day:Network")
 end
+
+function testHubOutageKeepsCommittedReturn(tc)
+net = tc.TestData.net;
+args = {net,42,'Requests',250,'Duration_s',3000};
+[~,original] = runBudapestDay(args{:});
+[first,j] = min(original.Launch_s,[],"omitnan");
+h = original.Hub(j);
+start = first+10;
+finish = start+240;
+[~,o] = runBudapestDay(args{:},HubOutage=[h start finish]);
+verifyEqual(tc,o(:,1:7),original(:,1:7))
+verifyEqual(tc,o.Landing_s(j),original.Landing_s(j))
+verifyEqual(tc,o.Plug_s(j),finish)
+verifyFalse(tc,any(o.Hub==h & o.Launch_s>=start & o.Launch_s<finish))
+verifyTrue(tc,any(o.Hub~=h & o.Launch_s>=start & o.Launch_s<finish))
+verifyTrue(tc,any(o.Hub==h & o.Launch_s>=finish))
+end
+
+function testChargerPausesWithoutCreditingEnergy(tc)
+net = tc.TestData.net;
+args = {net,42,'Requests',250,'Duration_s',3000,'AircraftPerHub',1,'PortsPerHub',1};
+[~,original] = runBudapestDay(args{:});
+[first,j] = min(original.Plug_s,[],"omitnan");
+h = original.Hub(j);
+start = first+5;
+[~,o] = runBudapestDay(args{:},HubOutage=[h start start+100]);
+verifyEqual(tc,o.Plug_s(j),first)
+verifyEqual(tc,o.Charged_s(j),original.Charged_s(j)+100,AbsTol=1e-8)
+verifyEqual(tc,o.Queue_s(j),0)
+other = o.UAV==o.UAV(j) & o.ID~=o.ID(j);
+verifyTrue(tc,all(o.Launch_s(other)>=o.Charged_s(j)))
+verifyEqual(tc,o.Launch_s(o.Launch_s<start),original.Launch_s(original.Launch_s<start))
+verifyError(tc,@() runBudapestDay(net,1,HubOutage=[6 10 100]),"UAV:Day:Outage")
+verifyError(tc,@() runBudapestDay(net,1,HubOutage=[3 100 10]),"UAV:Day:Outage")
+end
+
+function testPenaltySwitchesAndDominatedDesign(tc)
+designs = table(repmat("Fresh",4,1),repmat("Test",4,1),[10;20;30;40], ...
+    [5;5;10;10],[100;125;155;165],[10;5;2;2], ...
+    VariableNames=["Stage","Layout","Aircraft","Ports","Daily_EUR","Loss"]);
+bands = infrastructureSensitivity(designs);
+verifyEqual(tc,bands.Aircraft,[10;20;30])
+verifyEqual(tc,bands.From_EUR,[0;5;10])
+verifyEqual(tc,bands.To_EUR,[5;10;Inf])
+single = infrastructureSensitivity(designs(3:4,:));
+verifyEqual(tc,single.Aircraft,30)
+verifyEqual(tc,single.To_EUR,Inf)
+end
